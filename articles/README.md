@@ -10,6 +10,7 @@ rhetorical.
 | [Why your agent forgets everything](why-your-agent-forgets-everything.md) | Why every session starts from zero, and what a memory store has to get right |
 | [Five agents, one repo](five-agents-one-repo.md) | Running concurrent agents on one codebase without them overwriting each other |
 | [Why brand skills matter more than brand guidelines](why-brand-skills-matter.md) | The business argument for executable brand rules: review cost, not aesthetics |
+| [Hooks: the seam in your agent you did not know was there](hooks-the-seam-you-did-not-know.md) | Why a rule in a prompt is a request, and how to make one the agent cannot skip |
 
 Each follows the same shape, because it is the shape that survives contact with
 a reader who is busy:
@@ -27,8 +28,6 @@ marketing.
 
 Anchored, not yet written:
 
-- **Hooks: the seam in your tool you did not know was there.** Automatic gates
-  that run without being asked. Needs a hook script in this repo first.
 - **Repetition, not typing speed, is what costs you.** Why writing a procedure
   down once beats explaining it faster. Needs a before/after of the same task.
 

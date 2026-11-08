@@ -4,7 +4,7 @@ Long-term memory and working discipline for coding agents.
 
 An agent's context window is short-term memory. Everything it learned about your
 stack dies when the session ends, so you explain the same procedure again next
-week. This repo is the part that survives: a single-file memory store, 35
+week. This repo is the part that survives: a single-file memory store, 39
 working procedures, five scheduled-job examples, a WezTerm/Hermes terminal setup
 and a separately credited collection of skills by other authors.
 
@@ -67,7 +67,7 @@ so. It never crashes for a missing optional dependency.
 
 ---
 
-## `skills/` — 35 procedures
+## `skills/` — 39 procedures
 
 Markdown documents, readable by a human and loadable by any agent that supports
 skill files. They encode the checks, not the happy path.
@@ -112,6 +112,10 @@ at the source file to re-read.
 | [`hermes-provider-credentials`](skills/hermes-provider-credentials) | Several accounts per provider: pool vs fallback chain, why the pool is always tried before the chain, why per-request rotation destroys the prompt cache, and backup accounts that die while idle. |
 | [`hermes-messaging-channels`](skills/hermes-messaging-channels) | Connect Telegram or another chat app: allowlist before token, one token per poller, and proving the gateway really starts at boot (a measured five-day silent death, plus a Windows watchdog task). |
 | [`hermes-on-oracle-free-tier`](skills/hermes-on-oracle-free-tier) | An always-on Hermes on Oracle's Always Free Arm VM: the current limits, "out of host capacity", idle reclamation, hardening and the reboot test. |
+| [`agent-tool-hooks`](skills/agent-tool-hooks) | A rule in a prompt is a request; a pre-call hook is enforced. Two working hooks (rewrite every terminal call to background, refuse force-pushes to shared branches), the wire format checked against source, and the read-the-wrong-key bug that looked healthy for weeks. Seven tests. |
+| [`hermes-session-forensics`](skills/hermes-session-forensics) | "My messages disappeared": prove from the session store whether anything was deleted or only rewound out of view, name the trigger from the logs, and recover by export. Ships a session-harvest script with a self-test. |
+| [`hermes-core-patching`](skills/hermes-core-patching) | Fix Hermes' own source while running from it: reproduce outside first, re-read before every edit, baseline in a shared clone, test with the project runner, and report the change as a carried patch. |
+| [`hermes-dashboard-plugins`](skills/hermes-dashboard-plugins) | Build a dashboard tab with zero core patches: folder layout, the opt-in enable, when the API mounts without a restart and when it needs one, and review lessons for plugins that touch credentials. |
 
 ### Planning
 
@@ -272,6 +276,7 @@ can read and run. Full index in [`articles/`](articles).
 | [Why your agent forgets everything](articles/why-your-agent-forgets-everything.md) | Why every session starts from zero, and what a memory store has to get right |
 | [Five agents, one repo](articles/five-agents-one-repo.md) | Running concurrent agents on one codebase without them overwriting each other |
 | [Why brand skills matter more than brand guidelines](articles/why-brand-skills-matter.md) | The business argument for executable brand rules: review cost, not aesthetics |
+| [Hooks: the seam in your agent you did not know was there](articles/hooks-the-seam-you-did-not-know.md) | Why a rule in a prompt is a request, and how to make one the agent cannot skip |
 
 ## Scope
 

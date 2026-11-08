@@ -14,8 +14,9 @@ hermes plugins install Rafaelrr5/agent-cortex/plugins/modelos-contas --enable
 hermes dashboard
 ```
 
-Abra <http://127.0.0.1:9119/modelos-contas?profile=default>. Se o dashboard já estava
-aberto, feche e abra de novo: as rotas do painel só carregam na inicialização.
+Abra <http://127.0.0.1:9119/modelos-contas?profile=default>. Nas versões atuais do
+Hermes a aba funciona sem reiniciar o dashboard. Em versões antigas, se ele já estava
+aberto, feche e abra de novo: nelas as rotas do painel só carregam na inicialização.
 
 `python abrir.py` (dentro da pasta do plugin) sobe o dashboard em segundo plano, se
 preciso, e abre a aba no navegador.
