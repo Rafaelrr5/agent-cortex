@@ -32,6 +32,9 @@ from pathlib import Path
 
 PROVIDERS = ("anthropic", "openai-codex")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# Sem isto o bootstrap do Hermes pode relancar o script noutro interpretador ao importar o core
+# (rodado a mao no servidor, o filho nem acha o ruamel). Este script nunca instala dependencias.
+os.environ.setdefault("HERMES_DISABLE_LAZY_INSTALLS", "1")
 
 
 def hermes_home() -> Path:
@@ -64,6 +67,13 @@ def expires_in_min(e) -> float:
     return (ms / 1000 - time.time()) / 60 if ms else 0.0
 
 
+def token_expired(e) -> bool:
+    """Validade conhecida e ja passada. Conta em cooldown com token vencido precisa de refresh,
+    senao o refresh token morre parado (visto: Codex 'exhausted' 12 dias sem renovar)."""
+    has_expiry = bool(getattr(e, "expires_at_ms", 0)) or (getattr(e, "access_token", "") or "").count(".") == 2
+    return has_expiry and expires_in_min(e) <= 0
+
+
 def check(providers=PROVIDERS, within: float = 0) -> list[str]:
     load_pool, dead, exhausted = load_pool_api()
     problems: list[str] = []
@@ -82,8 +92,8 @@ def check(providers=PROVIDERS, within: float = 0) -> list[str]:
             if e.last_status == dead:
                 problems.append(f"{provider} '{e.label}' esta morta ({e.last_error_reason or 'dead'})")
                 continue
-            if e.last_status == exhausted:
-                continue  # em cooldown de cota: o refresh apagaria o cooldown. Renova amanha.
+            if e.last_status == exhausted and not token_expired(e):
+                continue  # em cooldown de cota: o refresh apagaria o cooldown. So renova se o token ja venceu.
             if within and expires_in_min(e) > within:
                 continue  # ainda longe de vencer: renovar agora so gastaria o par (ver --within)
             err = None
@@ -97,12 +107,115 @@ def check(providers=PROVIDERS, within: float = 0) -> list[str]:
     return problems
 
 
+# ---------- manutencao: login repetido e token revogado ----------
+
+TOMB_TTL = 30 * 86400
+
+
+def own(e) -> bool:
+    """So contas que o proprio Hermes logou; emprestadas (claude_code, gh_cli) e chaves de API ficam de fora."""
+    return str(e.source or "").startswith("manual") and e.auth_type == "oauth" and bool(e.refresh_token)
+
+
+def _jwt(tok: str) -> dict:
+    try:
+        body = tok.split(".")[1]
+        return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+    except (IndexError, ValueError, TypeError):
+        return {}
+
+
+def account_of(provider: str, e) -> tuple[str | None, bool]:
+    """(identidade da conta, token revogado?). Identidade None = nao deu para saber (token morto)."""
+    tok = getattr(e, "access_token", "") or ""
+    if not tok:
+        return None, False
+    if provider == "openai-codex":
+        auth = _jwt(tok).get("https://api.openai.com/auth") or {}
+        return (auth.get("chatgpt_account_id") or auth.get("user_id")), False
+    if provider == "anthropic":
+        import urllib.error
+        import urllib.request
+        req = urllib.request.Request("https://api.anthropic.com/api/oauth/profile", headers={
+            "Authorization": f"Bearer {tok}", "anthropic-beta": "oauth-2025-04-20",
+            "User-Agent": "claude-cli/2.1.0 (external, cli)"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return (json.loads(r.read()).get("account") or {}).get("uuid"), False
+        except urllib.error.HTTPError as exc:
+            # 401 com o token ainda dentro da validade = revogado do lado do provedor.
+            return None, exc.code == 401 and expires_in_min(e) > 5
+        except Exception:
+            return None, False
+    return None, False
+
+
+def bury(provider: str, cid: str) -> None:
+    """Lapide lida pelo hermes_link.py: a conta apagada aqui some tambem da outra maquina."""
+    path = hermes_home() / "state" / "cred-tombstones.json"
+    try:
+        tombs = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        tombs = {}
+    cut = time.time() - TOMB_TTL
+    tombs = {p: {i: t for i, t in ids.items() if t > cut} for p, ids in tombs.items() if isinstance(ids, dict)}
+    tombs.setdefault(provider, {})[cid] = time.time()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(tombs, indent=1), encoding="utf-8")
+
+
+def maintain(providers=PROVIDERS) -> tuple[list[str], list[str]]:
+    """Remove login repetido da MESMA conta (fica a melhor linha) e acusa token revogado.
+
+    Login repetido nasce de refazer o login de uma conta que ja estava no pool: vira duas
+    linhas com a mesma quota, o failover cai na mesma conta e a tela de credenciais suja.
+    Devolve (avisos do que foi feito, problemas que precisam de login)."""
+    load_pool, dead, _ = load_pool_api()
+    notes: list[str] = []
+    problems: list[str] = []
+    for provider in providers:
+        try:
+            pool = load_pool(provider)
+        except Exception:
+            continue  # check() ja avisa pool ilegivel
+        rows = [e for e in pool.entries() if own(e) and not (getattr(e, "extra", None) or {}).get("disabled")]
+        who, revoked = {}, set()
+        for e in rows:
+            ident, rev = account_of(provider, e)
+            who[e.id] = ident
+            if rev:
+                revoked.add(e.id)
+        by_label = {e.label: who[e.id] for e in rows if who[e.id]}
+        groups: dict = {}
+        for e in rows:
+            key = who[e.id] or by_label.get(e.label) or ("label", e.label)
+            groups.setdefault(key, []).append(e)
+        removed = set()
+        for same in groups.values():
+            if len(same) < 2:
+                continue
+            keep = min(same, key=lambda e: (e.last_status == dead, e.id in revoked, getattr(e, "priority", 0)))
+            for e in same:
+                if e is keep:
+                    continue
+                index, matched, _ = pool.resolve_target(e.id)
+                if matched is None or pool.remove_index(index) is None:
+                    continue
+                bury(provider, e.id)
+                removed.add(e.id)
+                notes.append(f"{provider} '{e.label}' (id {e.id}): login repetido da mesma conta, removido; fica '{keep.label}'")
+        for e in rows:
+            if e.id in revoked and e.id not in removed:
+                problems.append(f"{provider} '{e.label}' teve o token revogado pelo provedor")
+    return notes, problems
+
+
 def message(problems: list[str]) -> str:
     where = "Windows" if os.name == "nt" else os.uname().nodename
     return (f"Hermes ({where}): conta(s) de modelo precisam de login de novo\n- "
             + "\n- ".join(problems)
-            + "\nComo resolver: saia da conta no navegador e rode, no terminal, "
-              "hermes auth remove PROVEDOR NOME e depois hermes auth add PROVEDOR --type oauth --label NOME")
+            + "\nComo resolver: peca ao Hermes \"refaz o login da conta NOME\" (ou, num terminal, "
+              "hermes auth remove PROVEDOR NOME e depois hermes auth add PROVEDOR --type oauth --label NOME)")
 
 
 def forward(msg: str, cfg_path: Path) -> None:
@@ -162,12 +275,31 @@ def main(argv=None) -> int:
         cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     if args.install:
         return install(args.deliver, args.at)
-    problems = check(within=args.within or float(cfg.get("within") or 0))
-    if problems:
+    notes, problems = maintain()
+    problems += check(within=args.within or float(cfg.get("within") or 0))
+    if notes:
+        print("Hermes: manutencao das contas de modelo\n- " + "\n- ".join(notes))
+    if problems and not already_alerted(problems):
         msg = message(problems)
         print(msg)
         forward(msg, Path(__file__).with_suffix(".json"))
     return 0
+
+
+def already_alerted(problems: list[str], every: float = 86400) -> bool:
+    """O mesmo aviso no maximo uma vez por dia: o cron roda de hora em hora e conta morta
+    continua morta ate alguem refazer o login. Aviso novo (outra conta) sai na hora."""
+    path = hermes_home() / "state" / "oauth-keepalive.json"
+    key = "|".join(sorted(problems))
+    try:
+        last = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        last = {}
+    if last.get("key") == key and time.time() - float(last.get("at") or 0) < every:
+        return True
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"key": key, "at": time.time()}), encoding="utf-8")
+    return False
 
 
 if __name__ == "__main__":

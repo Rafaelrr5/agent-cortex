@@ -19,12 +19,21 @@ Uma vez por dia, para cada conta OAuth que o próprio Hermes logou
 
 - renova o login da conta (`try_refresh_matching` do pool do Hermes), o que
   reinicia o prazo de validade;
-- pula contas em cooldown de cota, para não apagar o cooldown;
+- pula contas em cooldown de cota, para não apagar o cooldown (a não ser que o
+  token já tenha vencido: parada demais, a conta morreria do mesmo jeito);
 - pula contas emprestadas de outros programas (por exemplo a do Claude Code) e
   chaves de API, que não são dele;
+- remove login repetido: duas linhas que são a MESMA conta (mesmo `account.uuid`
+  da Anthropic ou mesmo `chatgpt_account_id` do ChatGPT; sem token vivo, mesmo
+  nome) viram uma só, fica a de maior prioridade. Repetida não traz cota nova,
+  só suja a lista e faz o failover cair na mesma conta. A removida vira lápide
+  em `state/cred-tombstones.json`, que o `hermes-link` usa para apagá-la também
+  da outra máquina em vez de copiá-la de volta;
+- acusa token revogado pelo provedor (401 com o token ainda dentro da validade),
+  que o refresh sozinho não percebe;
 - se alguma conta está morta ou não renovou, imprime um aviso com o nome da
-  conta e como refazer o login. Sem problema, não imprime nada e o cron fica
-  em silêncio.
+  conta e como refazer o login, no máximo uma vez por dia para o mesmo problema.
+  Sem problema, não imprime nada e o cron fica em silêncio.
 
 Processos do Hermes que já estão abertos pegam o login renovado do `auth.json`;
 não é preciso reiniciar nada.

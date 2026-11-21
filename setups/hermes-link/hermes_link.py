@@ -10,11 +10,15 @@ so responde pelo ssh, nao precisa enxergar o PC):
    so existe de um lado e copiada para o outro. Assim voce faz login uma vez so.
    Por que "a mais nova": o refresh token dessas contas e de uso unico. Quando
    um lado renova, o token antigo do outro lado morre; a rodada leva o par novo
-   para la antes que ele faca falta. Por isso a renovacao fica centralizada
-   aqui: cada rodada renova neste lado as contas que vencem em ate 150 min e
-   empurra o par novo para o servidor na hora. No servidor, deixe o
-   oauth_keepalive.py com "within": 30 (de hora em hora): ele so renova se este
-   lado ficou desligado e as contas estao para vencer.
+   para o outro lado antes que ele faca falta. Por isso a renovacao fica em UM lado
+   so. Padrao: este lado renova as contas que vencem em ate 150 min e empurra o par
+   novo para o servidor na hora. Com "refresh_on": "remote" no hermes_link.json o
+   servidor e o dono: a rodada pede a ele que renove e so traz o par novo para ca
+   (use quando o servidor fica ligado 24h e roda o oauth_keepalive.py com
+   "within": 150). No outro modo deixe o keepalive do servidor com "within": 30:
+   ele so renova se este lado ficou desligado e as contas estao para vencer.
+   Contas apagadas de proposito (ex.: login repetido que o keepalive removeu) viram
+   lapide em state/cred-tombstones.json e somem dos dois lados, em vez de voltar.
 2. Conversas: exporta em markdown (segredos mascarados) as conversas recentes
    de cada lado para shared/sessions/<nome-da-maquina>/.
 3. Pasta compartilhada: HERMES_HOME/shared fica igual nos dois lados; vence o
@@ -44,6 +48,10 @@ PROVIDERS = ("anthropic", "openai-codex")
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 MAX_FILE = 25 * 1024 * 1024
 FIRST_EXPORT = "14d"
+# Sem isto o bootstrap do Hermes, ao importar o core, pode relancar o script noutro interpretador:
+# o filho perde o stdin ja lido (argumento do --serve vira None) e no servidor nem acha o ruamel.
+# Este script nunca instala dependencias, entao a relancada nao serve para nada aqui.
+os.environ.setdefault("HERMES_DISABLE_LAZY_INSTALLS", "1")
 
 
 def hermes_home() -> Path:
@@ -60,6 +68,10 @@ HOME = hermes_home()
 SHARED = HOME / "shared"
 STATE = HOME / "state" / "hermes-link.json"
 CFG = HOME / "scripts" / "hermes_link.json"
+# Lapides: contas apagadas de proposito (ex.: login repetido removido pelo oauth_keepalive).
+# Sem elas a rodada recopiaria a conta do outro lado, porque apagar nao se propaga.
+TOMBS = HOME / "state" / "cred-tombstones.json"
+TOMB_TTL = 30 * 86400
 
 
 def hermes_python() -> str:
@@ -183,10 +195,11 @@ def refresh_due(within: float) -> tuple[list[str], list[str]]:
         for e in pool.entries():
             row = {"source": e.source, "auth_type": e.auth_type, "refresh_token": e.refresh_token,
                    "access_token": e.access_token, "expires_at_ms": getattr(e, "expires_at_ms", 0)}
-            if not own_row(row) or e.last_status in (STATUS_DEAD, STATUS_EXHAUSTED):
+            left = (expiry_ms(row) / 1000 - time.time()) / 60
+            if not own_row(row) or e.last_status == STATUS_DEAD or left > within:
                 continue
-            if (expiry_ms(row) / 1000 - time.time()) / 60 > within:
-                continue
+            if e.last_status == STATUS_EXHAUSTED and not (expiry_ms(row) and left <= 0):
+                continue  # em cooldown de cota: o refresh apagaria o cooldown; so renova se o token ja venceu
             try:
                 r = pool.try_refresh_matching(credential_id=e.id)
             except Exception as exc:
@@ -200,6 +213,43 @@ def refresh_due(within: float) -> tuple[list[str], list[str]]:
     return done, problems
 
 
+def load_tombs() -> dict:
+    try:
+        data = json.loads(TOMBS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    cut = time.time() - TOMB_TTL
+    return {p: {i: t for i, t in ids.items() if t > cut}
+            for p, ids in data.items() if isinstance(ids, dict)}
+
+
+def apply_tombs(incoming: dict) -> list[str]:
+    """Junta as lapides do outro lado as daqui e apaga deste pool as contas enterradas."""
+    tombs = load_tombs()
+    cut = time.time() - TOMB_TTL
+    for p, ids in (incoming or {}).items():
+        for cid, ts in ids.items():
+            if ts > cut:
+                tombs.setdefault(p, {})[cid] = max(ts, tombs.get(p, {}).get(cid, 0))
+    TOMBS.parent.mkdir(parents=True, exist_ok=True)
+    TOMBS.write_text(json.dumps(tombs, indent=1), encoding="utf-8")
+    auth_api()
+    from agent.credential_pool import load_pool
+    removed = []
+    for p in PROVIDERS:
+        ids = tombs.get(p) or {}
+        if not ids:
+            continue
+        pool = load_pool(p)
+        for e in list(pool.entries()):
+            if e.id not in ids:
+                continue
+            index, matched, _ = pool.resolve_target(e.id)
+            if matched is not None and pool.remove_index(index) is not None:
+                removed.append(f"{p}:{e.label}")
+    return removed
+
+
 # ---------- conversas ----------
 
 def hermes_bin() -> str:
@@ -207,26 +257,42 @@ def hermes_bin() -> str:
 
 
 def export_sessions(name: str, sources: list[str]) -> int:
+    """Exporta cada conversa nova ou que mudou desde a ultima rodada, inclusive as ainda abertas.
+
+    O export em lote do Hermes so pega conversas encerradas e filtra pela ultima atividade, entao
+    uma conversa do Desktop que encerrava >10 min depois da ultima mensagem ficava de fora para
+    sempre. Aqui a escolha e por conversa: ultima atividade > a que ja foi exportada."""
+    import sqlite3
     state = load_state()
-    since = state.get("exported_until") or FIRST_EXPORT
-    started = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - 60))
+    done = state.get("exported_sessions") or {}
+    floor = time.time() - 14 * 86400
+    db = sqlite3.connect(f"file:{HOME / 'state.db'}?mode=ro", uri=True)
+    q = ",".join("?" * len(sources))
+    rows = db.execute(
+        f"select id, coalesce(last_activity_at, started_at) from sessions where source in ({q}) "
+        f"and coalesce(message_count, 0) >= 2 and coalesce(last_activity_at, started_at) > ? "
+        f"and coalesce(title, '') != 'Bot Chat' order by 2", (*sources, floor)).fetchall()
+    db.close()
     out = SHARED / "sessions" / name
     out.mkdir(parents=True, exist_ok=True)
     n = 0
-    for src in sources:
+    for sid, act in rows:
+        if done.get(sid, 0) >= act:
+            continue
         r = subprocess.run([hermes_bin(), "sessions", "export", "--format", "md", "--redact",
-                            "--source", src, "--newer-than", since, "--min-messages", "2",
-                            "--yes", str(out) + os.sep],
+                            "--session-id", sid, "--force", "--yes", str(out) + os.sep],
                            capture_output=True, timeout=600, creationflags=NO_WINDOW)
-        text = (r.stdout + r.stderr).decode("utf-8", "replace")
         if r.returncode:
-            raise RuntimeError(f"export {src}: {text.strip()[-300:]}")
-        for word in text.split():
-            if word.isdigit():
-                n += int(word)
-                break
+            text = (r.stdout + r.stderr).decode("utf-8", "replace")
+            raise RuntimeError(f"export {sid}: {text.strip()[-300:]}")
+        done[sid] = act
+        n += 1
+        state["exported_sessions"] = done  # progresso sobrevive a timeout
+        save_state(state)
+        if n >= 12:  # ~7 s cada; o resto vai na proxima rodada (mais antigas primeiro)
+            break
     (out / "manifest.jsonl").unlink(missing_ok=True)
-    state["exported_until"] = started
+    state["exported_sessions"] = {k: v for k, v in done.items() if v > floor}
     save_state(state)
     return n
 
@@ -282,6 +348,9 @@ def plan_files(local: dict, remote: dict) -> tuple[list[str], list[str], list[st
 SERVE = {
     "dump_creds": lambda _: dump_creds(),
     "write_creds": write_creds,
+    "refresh_due": lambda within: list(refresh_due(float(within))),
+    "tombstones": lambda _: load_tombs(),
+    "apply_tombs": apply_tombs,
     "export_sessions": lambda a: export_sessions(a["name"], a["sources"]),
     "manifest": lambda _: manifest(),
     "read_files": read_files,
@@ -306,7 +375,9 @@ class Remote:
         cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"]
         if c.get("ssh_key"):
             cmd += ["-i", os.path.expanduser(c["ssh_key"])]
-        remote_cmd = (f"P=$(ls -t ~/.hermes/installs/*/environments/*/venv/bin/python 2>/dev/null | head -1); "
+        # facts.json aponta o ambiente atual; `ls -t` empata quando o mtime dos venvs e normalizado
+        remote_cmd = ("E=$(sed -n 's/.*\"environment\": *\"\\([^\"]*\\)\".*/\\1/p' ~/.hermes/installs/*/facts.json 2>/dev/null | head -1); "
+                      "P=$E/bin/python; [ -x \"$P\" ] || P=$(ls -t ~/.hermes/installs/*/environments/*/venv/bin/python 2>/dev/null | head -1); "
                       f"exec ${{P:-python3}} ~/.hermes/scripts/hermes_link.py --serve {op}")
         r = subprocess.run(cmd + [c["remote"], remote_cmd], input=json.dumps(arg).encode(),
                            capture_output=True, timeout=900, creationflags=NO_WINDOW)
@@ -331,22 +402,38 @@ def run(cfg: dict, steps=("creds", "sessions", "files")) -> list[str]:
     remote = Remote(cfg)
     report = []
     if "creds" in steps:
+        # Lapides primeiro: conta apagada de proposito some dos dois lados e nao volta no merge.
+        gone = apply_tombs(remote("tombstones"))
+        gone += remote("apply_tombs", load_tombs())
+        if gone:
+            report.append("contas removidas (lapide): " + ", ".join(gone))
         to_local, to_remote, problems = merge_creds(dump_creds(), remote("dump_creds"))
         if to_remote:
             report.append("contas -> " + cfg["remote_name"] + ": " + ", ".join(remote("write_creds", to_remote)))
         if to_local:
             report.append("contas <- " + cfg["remote_name"] + ": " + ", ".join(write_creds(to_local)))
-        # Renovacao centralizada aqui (quem roda o cron): renova e ja empurra o par novo.
-        renewed, failed = refresh_due(float(cfg.get("refresh_within", 150)))
-        if renewed:
-            _, push, _ = merge_creds(dump_creds(), remote("dump_creds"))
-            if push:
-                remote("write_creds", push)
-            report.append("renovadas e enviadas: " + ", ".join(renewed))
+        # Renovacao centralizada em UM lado so (refresh token de uso unico). "refresh_on": "remote"
+        # deixa o servidor como dono: ele renova e esta rodada so traz o par novo para ca.
+        within = float(cfg.get("refresh_within", 150))
+        if cfg.get("refresh_on") == "remote":
+            renewed, failed = remote("refresh_due", within)
+            if renewed:
+                pull, _, _ = merge_creds(dump_creds(), remote("dump_creds"))
+                if pull:
+                    write_creds(pull)
+                report.append(f"renovadas em {cfg['remote_name']} e trazidas: " + ", ".join(renewed))
+        else:
+            renewed, failed = refresh_due(within)
+            if renewed:
+                _, push, _ = merge_creds(dump_creds(), remote("dump_creds"))
+                if push:
+                    remote("write_creds", push)
+                report.append("renovadas e enviadas: " + ", ".join(renewed))
         problems += failed
         if problems:
             report += problems
-            alert_once(remote, problems)
+            if cfg.get("refresh_on") != "remote":  # servidor dono: o oauth_keepalive de la ja avisa
+                alert_once(remote, problems)
     if "sessions" in steps:
         n = export_sessions(cfg["name"], cfg.get("sources", ["cli", "local"]))
         n += remote("export_sessions", {"name": cfg["remote_name"], "sources": cfg.get("remote_sources", ["cli", "telegram"])})

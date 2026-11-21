@@ -27,6 +27,18 @@ FAKE_POOL = textwrap.dedent('''
             self.rows = [SimpleNamespace(**r) for r in rows]
         def entries(self):
             return self.rows
+        def resolve_target(self, cid):
+            for i, r in enumerate(self.rows, 1):
+                if r.id == cid:
+                    return i, r, None
+            return None, None, "nope"
+        def remove_index(self, i):
+            gone = self.rows.pop(i - 1)
+            p = os.path.join(ROOT, "pool.json")
+            data = json.load(open(p))
+            data[self.provider] = [r for r in data[self.provider] if r["id"] != gone.id]
+            json.dump(data, open(p, "w"))
+            return gone
         def try_refresh_matching(self, credential_id):
             _calls(credential_id)
             row = next(r for r in self.rows if r.id == credential_id)
@@ -48,6 +60,13 @@ def row(id, label, **kw):
                 last_status="ok", last_error_reason=None, extra={}, refresh_result="ok")
     base.update(kw)
     return base
+
+
+def jwt_token(acct, exp_in=36000):
+    import base64, time
+    claims = {"exp": int(time.time()) + exp_in, "https://api.openai.com/auth": {"chatgpt_account_id": acct}}
+    body = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return f"h.{body}.s"
 
 
 class Keepalive(unittest.TestCase):
@@ -91,6 +110,13 @@ class Keepalive(unittest.TestCase):
         self.assertIn("anthropic 'crash' nao renovou (RuntimeError)", r.stdout)
         self.assertEqual(self.calls(), ["a2", "a3"])  # a conta ja morta nao gasta refresh
 
+    def test_same_alert_only_once_a_day_new_problem_right_away(self):
+        dead = {"anthropic": [row("a1", "old", last_status="dead", last_error_reason="invalid_grant")], "openai-codex": []}
+        self.assertIn("'old' esta morta", self.run_cli(dead).stdout)
+        self.assertEqual(self.run_cli(dead).stdout, "")  # hora seguinte: mesmo aviso, calado
+        dead["anthropic"].append(row("a2", "new", last_status="dead", last_error_reason="invalid_grant"))
+        self.assertIn("'new' esta morta", self.run_cli(dead).stdout)
+
     def test_skips_exhausted_borrowed_apikey_and_disabled(self):
         r = self.run_cli({"anthropic": [row("a1", "cooldown", last_status="exhausted"),
                                         row("a2", "claude_code", source="claude_code"),
@@ -104,6 +130,34 @@ class Keepalive(unittest.TestCase):
         r = self.run_cli({"anthropic": [row("a1", "work")]})
         self.assertIn("openai-codex: nao consegui ler as contas (KeyError)", r.stdout)
         self.assertEqual(self.calls(), ["a1"])
+
+    def test_duplicate_login_of_same_account_is_removed_and_buried(self):
+        same = jwt_token(acct="acc-1")
+        r = self.run_cli({"anthropic": [],
+                          "openai-codex": [row("c1", "main", access_token=same, priority=0),
+                                           row("c2", "relogin", access_token=same, priority=1),
+                                           row("c3", "other", access_token=jwt_token(acct="acc-2"), priority=2)]})
+        self.assertIn("openai-codex 'relogin' (id c2): login repetido da mesma conta, removido; fica 'main'", r.stdout)
+        self.assertEqual(self.calls(), ["c1", "c3"])  # a duplicata nao gasta refresh
+        tombs = json.loads((self.home / "state" / "cred-tombstones.json").read_text())
+        self.assertEqual(list(tombs["openai-codex"]), ["c2"])
+        r2 = self.run_cli(json.loads((self.root / "pool.json").read_text()))
+        self.assertEqual(r2.stdout, "")  # segunda rodada: nada a fazer, nada a dizer
+
+    def test_dead_twin_by_label_goes_live_one_stays(self):
+        r = self.run_cli({"anthropic": [row("a1", "academy", priority=2),
+                                        row("a2", "academy", last_status="dead", last_error_reason="invalid_grant", priority=1)],
+                          "openai-codex": []})
+        self.assertIn("'academy' (id a2): login repetido", r.stdout)
+        self.assertNotIn("esta morta", r.stdout)  # a gemea morta sumiu: nao vira pedido de login
+        self.assertEqual(self.calls(), ["a1"])
+
+    def test_exhausted_with_expired_token_is_refreshed(self):
+        r = self.run_cli({"anthropic": [], "openai-codex": [
+            row("c1", "cool", last_status="exhausted", access_token=jwt_token(acct="x", exp_in=3600)),
+            row("c2", "stale", last_status="exhausted", access_token=jwt_token(acct="y", exp_in=-3600))]})
+        self.assertEqual(r.stdout, "")
+        self.assertEqual(self.calls(), ["c2"])
 
     def test_install_copies_script_without_hermes_on_path(self):
         r = self.run_cli({}, "--install", path=str(self.root / "empty-bin"))

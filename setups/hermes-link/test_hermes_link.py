@@ -62,5 +62,61 @@ class Files(unittest.TestCase):
         self.assertEqual((push, pull, skipped), (["b", "c"], ["d"], ["big"]))
 
 
+class Tombstones(unittest.TestCase):
+    """Conta apagada de proposito num lado some do outro e nao volta pelo merge."""
+
+    def setUp(self):
+        import sys
+        import tempfile
+        import time
+        import types
+        from pathlib import Path
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.now = time.time()
+        rows = {"anthropic": [types.SimpleNamespace(id="keep", label="academy"),
+                              types.SimpleNamespace(id="dup", label="academy")]}
+
+        class Pool:
+            def __init__(self, p):
+                self.rows = rows.setdefault(p, [])
+
+            def entries(self):
+                return list(self.rows)
+
+            def resolve_target(self, cid):
+                for i, e in enumerate(self.rows, 1):
+                    if e.id == cid:
+                        return i, e, None
+                return None, None, "nope"
+
+            def remove_index(self, i):
+                return self.rows.pop(i - 1)
+
+        fake = types.ModuleType("agent.credential_pool")
+        fake.load_pool = Pool
+        saved = {k: sys.modules.get(k) for k in ("agent", "agent.credential_pool")}
+        sys.modules["agent"] = types.ModuleType("agent")
+        sys.modules["agent.credential_pool"] = fake
+        self.addCleanup(lambda: [sys.modules.pop(k, None) if v is None else sys.modules.__setitem__(k, v)
+                                 for k, v in saved.items()])
+        self.rows = rows
+        self.old = (hl.TOMBS, hl.auth_api)
+        hl.TOMBS = Path(tmp.name) / "state" / "cred-tombstones.json"
+        hl.auth_api = lambda: None
+        self.addCleanup(lambda: setattr(hl, "TOMBS", self.old[0]) or setattr(hl, "auth_api", self.old[1]))
+
+    def test_lapide_do_outro_lado_apaga_aqui_e_fica_gravada(self):
+        gone = hl.apply_tombs({"anthropic": {"dup": self.now}})
+        self.assertEqual(gone, ["anthropic:academy"])
+        self.assertEqual([e.id for e in self.rows["anthropic"]], ["keep"])
+        self.assertIn("dup", hl.load_tombs()["anthropic"])  # vai junto para o outro lado na mesma rodada
+
+    def test_lapide_velha_expira(self):
+        hl.apply_tombs({"anthropic": {"dup": self.now - hl.TOMB_TTL - 10}})
+        self.assertEqual(hl.load_tombs().get("anthropic", {}), {})
+        self.assertEqual(len(self.rows["anthropic"]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
