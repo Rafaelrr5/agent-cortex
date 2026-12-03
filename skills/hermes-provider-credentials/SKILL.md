@@ -93,6 +93,12 @@ holds live tokens for every provider, on every call. "Spreading load across
 accounts is more efficient" is the intuition to resist. The cache loss costs more
 than smoother quota gains.
 
+To spend first the quota that would otherwise reset unused, keep `fill_first` and
+reorder the pool from a no-agent cron instead:
+[`setups/hermes-pool-balance`](../../setups/hermes-pool-balance). New chats start
+on the new head; open ones keep their account and cache. While that cron runs, a
+hand reorder is undone on its next tick. To pin an account, pause the job.
+
 ### The fallback chain: use the CLI
 
 The chain lives in `fallback_providers:` in `config.yaml`; edit it with
@@ -121,6 +127,13 @@ order asked for is not representable, say so, give the order the engine will
 produce, and name the only alternative: keep the second account out of the pool
 and switch by hand, which gives up automatic failover. Do not build something
 adjacent and present it as what was asked.
+
+A rate limit does not always rotate at once. On a 429, Hermes moves to another
+credential immediately when the allowance is spent, or when the provider's reset
+is more than about a minute away and an idle sibling exists. Otherwise it retries
+the same credential once, waiting for the provider's `Retry-After` capped at 600
+seconds (`RETRY_AFTER_CAP_S` in `agent/retry_utils.py`). A pool whose other rows
+are dead or cooling down can sit on that wait, and the turn may die first.
 
 ### "Why is it using X?" / "Make X emergency-only"
 
@@ -151,7 +164,20 @@ adjacent and present it as what was asked.
   reuses the live web session. Log out of the provider's website first. Two pool
   rows can be the same account under different labels. Compare the account
   identifier each credential's profile endpoint returns before claiming "two
-  accounts in the pool", or failover lands on the same quota.
+  accounts in the pool", or failover lands on the same quota. For Anthropic,
+  `/api/oauth/profile` returns `account.uuid` and the email; the same uuid on two
+  rows is a duplicate. A dead row answers 401 and cannot tell you its account, so
+  plan re-logins by account (mailbox), not by the labels in an alert, or you add a
+  second row on an account that is already healthy.
+- **Revoked is not the same as expired.** A token revoked by the provider but not
+  yet expired keeps an empty status in `hermes auth list`. Before scoping a
+  re-login, probe every live row with a real call, not only the rows the alert
+  names.
+- **A borrowed CLI login shares its token family.** Rows seeded from another
+  program's login (Claude Code, Codex CLI) use the same single-use refresh tokens
+  as that program, so whichever refreshes first logs the other out.
+  `auth.adopt_external_logins: false` in `config.yaml` stops Hermes from reading or
+  refreshing those logins at all.
 - **Named profiles have their own pool.** They do not inherit the default
   profile's logins. A second OAuth login per profile is interactive. Say so
   instead of reporting full failover on that profile.
@@ -221,7 +247,23 @@ first, or a working fix keeps reporting as broken.
   strategy all add maintenance to something that works.
 - **`auth.json` holds live tokens for every provider.** Back it up before any
   programmatic write. Test credential logic on a copy in a temp directory. Print
-  labels, ids and statuses, never token values.
+  labels, ids and statuses, never token values. Blank the refresh tokens in the
+  copy first: a test that refreshes rotates a single-use token and kills the real
+  account.
+- **Do not test in a throwaway `HERMES_HOME` that symlinks the install**
+  (`hermes-agent/`, `installs/`, `tools/`). Launching `hermes` there can finish a
+  pending update and republish the shared launchers with the interpreter path
+  spelled through the temp directory. Delete the directory and the next gateway
+  start fails. Use a temp home without those links, or set
+  `HERMES_DISABLE_LAZY_INSTALLS=1`, and search the launchers for the temp path
+  before deleting it.
+- **Pinned auxiliary models skip the pool and the chain.** A model pinned under
+  `auxiliary.<task>.model` (compression, title, review) is retired like any other,
+  and every call to it fails. A compression model with a smaller context window
+  than the main model also lowers the main session's compression threshold to that
+  window, so a long session compacts early and loses detail. List the pins in
+  `config.yaml`, point them at pooled providers with a large enough window, and
+  restart running sessions.
 - **Restart every long-lived process after a code or credential change.** The
   gateway, the desktop app's embedded backend and the dashboard each keep their
   own copy. A fresh `hermes -z` one-shot is the clean proof, not a turn in a chat
@@ -232,6 +274,12 @@ first, or a working fix keeps reporting as broken.
 - **Whether a provider's terms allow several subscriptions driven from one
   machine** cannot be answered from the code. Say so explicitly rather than
   implying it is fine.
+- **A consumer OAuth login used through another harness can get the account
+  suspended.** Google's Antigravity terms (section 6,
+  https://antigravity.google/terms/) forbid using its OAuth credentials in
+  third-party software, with suspension of access as the penalty. Read the
+  vendor's current terms before wiring a subscription CLI in as a model backend.
+  An API key is the compliant route.
 
 ## Verification
 

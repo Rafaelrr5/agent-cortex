@@ -108,6 +108,13 @@ under `scripts/run-in-hermes-env` when needed), so the clone needs no venv wirin
 Compare failure lists. Identical set = pre-existing on `main`, not yours; say that
 plainly in the report instead of ignoring it or calling the run clean.
 
+Never get the baseline by reversing your own patch in the live tree (`git apply -R`, run
+tests, re-apply) either. A timeout or kill between the two applies leaves the fix
+silently reverted, and the next restart loads the old code. If the live tree also holds
+other sessions' uncommitted changes, a clone of HEAD is not the same baseline: copy the
+working tree (`rsync -a --exclude=.git --exclude=node_modules`), reverse only your diff
+inside the copy with `patch -p1 -R`, and compare the two failure lists.
+
 Delete the clone when done, and `cd` out of it first (Windows refuses to delete a
 directory that is any process's working directory).
 
@@ -134,6 +141,13 @@ Operational notes:
   promoted to a tracked background process. A handful of files is fast, so name them.
 - Piping the run through `tail` reports `tail`'s exit code, not the suite's. Read the
   summary line, not the exit code.
+- When the runner finds the environment missing or stale it re-runs under
+  `scripts/run-in-hermes-env`, which provisions tooling and can fail offline. Fix the
+  environment and retry the runner first. Only if that is impossible, run the named files
+  with the checkout's own interpreter (`<venv python> -m pytest <file>`) with provider
+  keys unset, `TZ=UTC` and a temporary `HERMES_HOME`, and say in the report that this run
+  bypassed the runner. It is a disclosed stopgap, not CI parity, and the rule above still
+  stands.
 
 ## Step 6 — Tests that state the invariant, not the shape
 
@@ -193,6 +207,30 @@ protocol seams, not only completion text:
 
 ## Pitfalls
 
+- **`hermes chat -q` does not run your patched code.** The CLI relays the turn to the
+  running gateway (`hermes_cli/gateway_chat.py`), so a core patch stays invisible until
+  that gateway restarts. Probe in-runtime instead: `hermes --print-runtime-command -- chat`
+  prints the exact interpreter command as JSON, and you can call the patched function from
+  there. Do the end-to-end proof only after the gateway reload, from a helper started
+  outside the gateway's process tree (on Windows, for example, via WMI), since the session
+  doing the work usually dies with the gateway.
+- **Compare the gateway's start time with the patched files' mtime before restarting.**
+  If the gateway started after the edit, it already runs the fix. A restart would drop
+  in-flight sessions, including the one doing the work, for no gain.
+- **A test harness may only kill what it spawned.** Track the PID and port of the process
+  you launched; killing by command-line pattern also takes down servers other sessions are
+  using. Use a dedicated test port, and for token-protected local servers read the token
+  first, or every probe returns 403 and proves nothing.
+- **A rule that exists but "didn't apply" often lives on only one of several entry
+  paths.** The gateway reaches the same busy decision from more than one admission path
+  (both `gateway/run_inbound.py` and `gateway/session_ingress_live_turn.py` call
+  `_hm_busy_preempt`), so an exemption added on one can be missing on the other. Find the
+  log line that acted, find every caller that can emit it, and patch the path the event
+  actually took. A test that fails without the fix shows you picked the right one.
+- **When an input handler "does nothing" in some state, read its early-return gates in
+  order.** A flag that looks idle-only (such as "agent running") can stay true during the
+  very action the handler should interrupt, so the interrupt branch must sit before that
+  gate.
 - **Never recursive-grep from the repo root.** The tree is large enough that an unscoped
   grep can blow a tool timeout. Scope to `agent/`, `hermes_cli/`, `gateway/`, `tools/`,
   with a `*.py` glob.

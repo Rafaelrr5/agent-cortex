@@ -115,6 +115,9 @@ alerts once per change.
   before the automation existed.
 - An overdue one-shot job that never ran shows up as "late". Ask before deleting it.
 
+For a one-off read-only audit of every job, see
+[`references/cron-health-audit.md`](references/cron-health-audit.md).
+
 ## "Alert only on what's new"
 
 Keep the set of already-seen keys in a durable working directory, never in a
@@ -127,6 +130,19 @@ Prove three paths before scheduling:
 3. Remove a few keys from the state by hand and run again: exactly those come back.
 
 Without the third test, "silent" cannot tell working dedup from broken detection.
+
+## Agent jobs that are silent on success
+
+A one-shot job that only checks that something landed should end with `[SILENT]`
+when all is well and speak only when there is a problem or something the user
+must act on. Write that into the prompt when you create the job.
+
+A job that skipped (busy machine, cap reached) and a job that did nothing at all
+deliver the same silence, and the user finds out days later. Make the prompt
+append one line per run to `HERMES_HOME/work/<task>/runs.log` (time, action taken
+or reason for skipping) before answering `[SILENT]`. Then measure the external
+effect yourself after the first two scheduled runs. If it is missing, pause the
+job until you find the cause, so a capped action is not duplicated.
 
 ## Script language: prefer Python, especially on Windows
 
@@ -146,6 +162,19 @@ The script runs on the Python that Hermes uses, which may lack third-party
 packages and should not have them installed into it. A script that needs one can
 test the `import` and re-execute itself under a system interpreter that has it,
 guarding against a re-exec loop with an environment variable.
+
+Never hard-code the Hermes venv path (`installs/<id>/environments/<hash>/...`) in a
+`.sh` wrapper. Each update builds an environment with a new hash and the job dies
+with exit 127. Point the job at the `.py` directly: the scheduler already runs it
+with Hermes's current Python. Outside cron, read the environment from
+`installs/<id>/facts.json`.
+
+A script that imports the Hermes core can relaunch itself: the bootstrap may
+finish a pending update and re-exec the same script on another interpreter, which
+loses stdin and can start a duplicate process. If the script never installs
+dependencies, set `os.environ.setdefault("HERMES_DISABLE_LAZY_INSTALLS", "1")`
+before the first core import. The scheduler sets it for the scripts it launches
+on managed installs; a script you start yourself does not get it.
 
 ### Minimal shape
 
@@ -201,6 +230,29 @@ cheap script in front of an agent job:
 4. **Prove every path before calling it done:** empty → no wake; seeded incident →
    printed; ack → gone; retry cap → given up and gone.
 
+### "Do it when they send the material"
+
+A request that waits on input from a third party becomes a gate job in the same
+turn, not a promise to remember. A template is in
+[`templates/wait_gate.py`](templates/wait_gate.py).
+
+- Write the request and everything known so far into
+  `HERMES_HOME/work/<task>/BRIEF.md`. The cron run starts with no chat context.
+- Read the channel's message store read-only, only messages from that contact,
+  after a cutoff kept in the task's state file.
+- Wake only after a quiet window (about 20 minutes since the last message).
+  Material often arrives as a burst; waking mid-burst builds from half of it.
+- A message that is not the material: the agent acks it, logs a line and answers
+  `[SILENT]`. The material: build, verify, then ack. Cap retries as above.
+- The job's agent does not reply to the third party; it delivers the result to
+  the user.
+- Prove the paths with seeded state and a copy with the quiet window set to 0.
+  Say where the gate is blind (material sent in a group instead of the direct chat).
+- If you end up doing the work by hand in the session: pause the job first, do the
+  work, run the ack as its own command and check it prints `{"wakeAgent": false}`,
+  then resume. An ack chained with `&&` after a step that can fail never runs, and
+  the resumed job wakes the agent to redo everything.
+
 ## Monitor mode: a failed agent run consumes the change
 
 In monitor mode (`monitor_script` / `monitor_url`) Hermes hashes the source output
@@ -220,15 +272,37 @@ Mitigations:
   timer tick is never authorization.
 - Do not pin a decision-making monitor to a single provider with no fallback.
 
+A manual `action='run'` goes through the same gate. If the monitor output has not
+changed, it returns `no_change` within seconds and does nothing. To redo the work
+now, run the job's step by hand or through a one-off job without a monitor.
+
 To diagnose "the cron didn't act": the `executions` table in `cron/executions.db`
 shows the failed run among the completed ones. The output folder shows only
 `no_change`, which hides it.
+
+## Editing an existing job's prompt
+
+`action='update'` with a prompt replaces the whole prompt, and `list` shows only a
+100-character preview. Read the full prompt in `HERMES_HOME/cron/jobs.json` first,
+write the complete new version from it and send it in one call. Never send
+placeholder text to fill in later: the job runs with it and the original is gone.
+
+If a prompt was already overwritten, the original text survives in the session
+history in `HERMES_HOME/state.db`, as the argument of the `create` or `update`
+call. Open it read-only (`mode=ro`), search for a phrase from the start of the
+prompt and take the longest match, then restore it with `update`.
 
 ## Pitfalls
 
 - Long chained one-liners in the verification step can trip the terminal tool's
   payload guard (`command parser limit or malformed executable payload`). Run
-  checks as short separate commands.
+  checks as short separate commands. A long Python heredoc whose text mentions
+  gateway control words can be refused for the same reason: write it to a file and
+  run the file.
+- `hermes cron run <id>` from the CLI runs the job synchronously. In a foreground
+  terminal call, a long agent job is killed by the terminal timeout after its
+  external effect started but before it verifies and reports. Use
+  `cronjob(action='run')` or a background terminal.
 - `memory_char_limit` and similar settings are read at session start; a change via
   `hermes config set` does not apply to the session already running.
 - A one-word reply in a new chat ("b", "yes") is often an answer to a question a

@@ -18,6 +18,7 @@ metadata:
 - "My messages disappeared", "the history got cut", "the chat went blank",
   "the session lost its beginning".
 - Handing a Hermes session to another agent, or resuming a long one yourself.
+- "Is session X still working or stuck?", or bringing back a turn that died mid-task.
 - Harvesting lessons from recent Claude Code / jcode sessions
   (`references/other-agent-session-stores.md`).
 
@@ -96,6 +97,82 @@ read-only instead:
 `select id, role, content from messages where session_id=? and role in ('user','assistant') and active=1 and id >= <anchor> order by id`
 (take the anchor id from the `session_search` result). The last long assistant turn is
 usually the handoff you need.
+
+## Is another session still working?
+
+Asked "is session X alive or stuck?" from outside it: read only, and never message,
+interrupt or resume it while you check.
+
+1. **Age of the last row:** `select id, role, tool_name, finish_reason, timestamp from
+   messages where session_id=? order by id desc limit 3`, as `now - timestamp`. An
+   assistant row with `finish_reason='tool_calls'` and no tool row after it means a call
+   is in flight (a long tool or a hung model).
+2. **Turn lease:** `session_turn_leases(conversation_id, holder, acquired_at,
+   expires_at)`. The key is the conversation (the lineage root reached through
+   compression parents), not always the session id you hold. While a turn runs,
+   `expires_at` keeps moving forward. A missing or expired lease plus a stale last row
+   means a dead turn. An unexpired `compression_locks(session_id, holder, acquired_at,
+   expires_at)` row means compaction is running. `sessions.ended_at` stays NULL for live and abandoned sessions alike,
+   so it proves nothing.
+3. **Admissions:** the newest `session_admissions` row for `target_session_id` has
+   `status` `queued`, `started`, `unknown` or `terminal`; a terminal row carries the
+   `outcome` (`completed`, `interrupted`, `failed`, `rejected`, `cancelled`).
+4. **Children:** `sessions where parent_session_id=?` (source `subagent`) that are
+   unended or recently started mean delegated work is still running.
+5. **Loop check:** group the tail's `tool_calls` JSON by (function name, first ~300
+   characters of arguments). The same signature three or more times is a loop; once or
+   twice is normal re-reading.
+6. **Classify the outcome, not just activity.** Read the latest assistant text and
+   `finish_reason`. A question in the final answer means waiting for input; a final answer
+   with no running turn means finished; a stopped turn with no final answer means it died.
+7. **Report short:** status, current step, age of the last row, lease and admission
+   state, loop yes/no, and what you could not verify.
+
+## Resuming a session that stopped mid-task
+
+The transcript survives an interrupted turn (a compaction failure, or `Session turn
+lease could not be refreshed; stopping to protect the transcript.`); only the turn is
+dead.
+
+1. **Confirm it is dead:** no live lease, a `terminal` newest admission, no compression
+   lock. Never start a second turn while a lease is live, and ask the user not to type in
+   the original window while your turn runs: two turns on one transcript is what the lease
+   exists to stop.
+2. **Fix the cause first**, or the resumed turn dies at the same point. For a lost lease,
+   test for host sleep before blaming Hermes: an elapsed time far above any real call, or
+   an hours-long gap between consecutive `agent.log` lines, means the machine slept and
+   nothing renewed the lease (Windows Modern Standby is one example). Resume under a
+   temporary keep-awake request rather than retrying blindly. If the update marker
+   `.hermes-update-in-progress` exists in the install root, wait until the update ends.
+3. **Resume headless, prompt from a file:**
+   `hermes chat -Q --resume <session_id> --query-file <prompt.txt> > out.txt 2>&1`, run in
+   the background. The prompt says what stopped the turn, points at the task's own state
+   file, and forbids redoing finished work.
+   - Do not pass `-m` or `--provider`. Resume keeps the session's launch policy and
+     refuses overrides ("Resume retains gateway session policy; ...") with exit code 2,
+     printed only to the output file, so a launcher that reported a PID can still have
+     failed.
+   - Make the launch idempotent: if a `--resume <id>` process already runs, do not start
+     another.
+4. **Verify in the logs, not by exit codes:** `agent.log` lines for the session id
+   (`API call #N`, tool completions, `Turn ended`), a lease whose `expires_at` keeps
+   moving, and a `started` admission.
+5. **Right after a turn, compaction may hold the compression lock.** Wait for it; do not
+   kill it. A resumed rate-limited turn re-hits the limit at once, so cap its parallelism in
+   the prompt and tell it to checkpoint and stop on a repeated provider blocker.
+
+## Usage profile from state.db
+
+For "how is this Hermes used" (hour and weekday histograms, sessions per source), open
+`state.db` read-only:
+
+- `sessions.started_at` and `messages.timestamp` are epoch floats. Convert with the
+  local timezone of the machine the user asks about, and state the window start.
+- Count sessions per `sessions.source` (`cli`, `oneshot`, `tui`, `desktop`, `cron`,
+  `subagent`, and others) with and without a `role='user'` row.
+- `role='user'` rows include injected turns (cron prompts, auto-continue, steer, tasks
+  sent by other programs). Report the all-source histogram and one without automated
+  sources, and call the second an upper bound of human typing.
 
 ## Pitfalls
 

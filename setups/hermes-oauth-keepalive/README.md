@@ -75,6 +75,16 @@ hermes auth add anthropic --type oauth --label NOME
 Saia da conta no navegador antes do `add`; senão o navegador reaproveita a
 sessão aberta e você loga a mesma conta duas vezes.
 
+O aviso pode contar menos contas do que as que estão mortas. Um token revogado
+pelo provedor, mas ainda dentro da validade, fica com status vazio no
+`hermes auth list`, e o script só testa revogação na Anthropic. Antes de decidir
+quantos logins refazer, teste cada linha viva com uma chamada real à API.
+
+Para saber qual conta é cada linha, use o endpoint de perfil do provedor (na
+Anthropic, `/api/oauth/profile` devolve `account.uuid` e o e-mail). Linha morta
+responde 401 e não diz de quem é: planeje o login por conta (e-mail), não pelo
+nome que aparece no aviso. O mesmo `uuid` em duas linhas é login repetido.
+
 ## Verificar
 
 ```bash

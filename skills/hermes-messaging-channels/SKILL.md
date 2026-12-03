@@ -204,6 +204,14 @@ platform is.
 When you shell out to test a launcher, quote paths with spaces. An unquoted
 `...\Start Menu\Programs\Startup\...` makes a working launcher look broken.
 
+## Wake-ups that change nothing get no message
+
+When a turn is woken only by a background-process exit, a delegated-task result
+or a late or stale notice, and it changes nothing already reported, reply exactly
+`[SILENT]`. The gateway drops that reply. A "nothing new" or "that notice was
+stale" message buries the answer the user is waiting for. Still report a failure,
+a changed result, or anything the user must act on.
+
 ## Token pasted into chat
 
 If the user pasted the token into the conversation, it now also sits in the
