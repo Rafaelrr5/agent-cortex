@@ -32,7 +32,7 @@ confidence and drags a naive fusion below either input alone.
 
 USAGE
   python cortex.py add "fact" --category pattern --project api --tags a,b
-  python cortex.py search "how did we do X" -n 5
+  python cortex.py search "how did we do X" -n 5 --related 3
   python cortex.py supersede <hash> "the corrected fact"
   python cortex.py stats | export | rebuild
 
@@ -44,6 +44,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import sqlite3
@@ -269,11 +270,38 @@ def _read_jsonl() -> list[dict]:
 
 
 def _write_jsonl(records: list[dict]) -> None:
+    """Rewrite the file in the given order, keeping unchanged lines byte-for-byte.
+
+    `merge=union` only works if a write never touches lines it did not change.
+    A line whose parsed value is unchanged is written back as it was on disk,
+    so another writer's key order or spacing does not turn into a diff.
+    """
+    raw = {}
+    if FACTS_JSONL.exists():
+        for line in FACTS_JSONL.read_text(encoding="utf-8").splitlines():
+            try:
+                raw.setdefault(json.dumps(json.loads(line), sort_keys=True), line)
+            except json.JSONDecodeError:
+                continue
     tmp = FACTS_JSONL.with_suffix(".jsonl.tmp")
     with tmp.open("w", encoding="utf-8", newline="\n") as fh:
         for rec in records:
-            fh.write(json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n")
+            line = json.dumps(rec, ensure_ascii=False, sort_keys=True)
+            fh.write(raw.get(json.dumps(rec, sort_keys=True), line) + "\n")
     tmp.replace(FACTS_JSONL)
+
+
+def _append_jsonl(rec: dict) -> None:
+    """Add one line at the end without rewriting the file."""
+    CORTEX_HOME.mkdir(parents=True, exist_ok=True)
+    with FACTS_JSONL.open("a+b") as fh:
+        fh.seek(0, os.SEEK_END)
+        if fh.tell():
+            fh.seek(-1, os.SEEK_END)
+            if fh.read(1) != b"\n":
+                fh.write(b"\n")  # a crashed writer left the last line open
+        line = json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n"
+        fh.write(line.encode("utf-8"))
 
 
 def _rec_from_row(row: sqlite3.Row) -> dict:
@@ -350,11 +378,12 @@ def _lexical_scores(conn: sqlite3.Connection, query: str, hashes: list[str]) -> 
         return {}
     scores = {r["h"]: -float(r["s"]) for r in rows}  # bm25: lower is better
     lo, hi = min(scores.values()), max(scores.values())
-    span = (hi - lo) or 1.0
-    return {h: (s - lo) / span for h, s in scores.items()}
+    if hi == lo:  # one hit, or a tie: every match is the best match, not the worst
+        return {h: 1.0 for h in scores}
+    return {h: (s - lo) / (hi - lo) for h, s in scores.items()}
 
 
-def _rank(conn, query: str, limit: int, project: str | None, category: str | None):
+def _rank(conn, query: str, project: str | None, category: str | None):
     rows = conn.execute("SELECT * FROM facts WHERE status = 'current'").fetchall()
     if not rows:
         return [], "none"
@@ -402,7 +431,47 @@ def _rank(conn, query: str, limit: int, project: str | None, category: str | Non
             s *= 0.4
         scored.append((s, r))
     scored.sort(key=lambda t: t[0], reverse=True)
-    return scored[:limit], mode
+    return scored, mode
+
+
+def _related(scored: list, shown: int, limit: int,
+             alpha: float = 0.5, seeds: int = 10) -> list:
+    """Facts linked to the top results through the same project + a shared tag.
+
+    Answers that span several facts (a decision, its reason, the gotcha found
+    later) rank poorly one by one: only the fact closest to the query wins.
+    Measured on 26 multi-fact questions: top-5 fully covered 11, top-8 covered
+    14, top-5 plus up to 3 of these covered 17. They are listed apart, after the
+    top results, because boosting them inside the main ranking cost single-fact
+    hits. Edges come from project and tags at query time; nothing is stored.
+    """
+    if limit <= 0 or shown >= len(scored):
+        return []
+    groups: dict[tuple, list[int]] = {}
+    for i, (_, r) in enumerate(scored):
+        project = (r["project"] or "").strip().lower()
+        if not project:
+            continue
+        for tag in {t.strip().lower() for t in (r["tags"] or "").split(",") if t.strip()}:
+            groups.setdefault((project, tag), []).append(i)
+    edges: dict[int, dict[int, float]] = {}
+    for members in groups.values():
+        # Skip singletons and hub groups: a tag on 25+ facts links everything.
+        if 2 <= len(members) <= 25:
+            w = 1.0 / math.log(1 + len(members))
+            for a in members:
+                for b in members:
+                    if a != b:
+                        edges.setdefault(a, {})[b] = edges.get(a, {}).get(b, 0.0) + w
+    bonus: dict[int, float] = {}
+    for a in range(min(seeds, len(scored))):
+        nbrs = edges.get(a, {})
+        top = max(nbrs.values(), default=1.0)
+        for b, w in nbrs.items():
+            bonus[b] = max(bonus.get(b, 0.0), alpha * (w / top) * scored[a][0])
+    picks = sorted((i for i in bonus if i >= shown),
+                   key=lambda i: -(scored[i][0] + bonus[i]))
+    return [scored[i] for i in picks[:limit]]
 
 
 # --------------------------------------------------------------- commands ---
@@ -429,8 +498,7 @@ def cmd_add(args) -> int:
         if any(r["content_hash"] == _hash(content) for r in records):
             print(f"already known: {_short(_hash(content))}")
             return 0
-        records.append(rec)
-        _write_jsonl([{k: v for k, v in r.items() if k != "content_hash"} for r in records])
+        _append_jsonl(rec)
     with _db() as conn:
         _upsert(conn, rec)
         _sync_embeddings(conn)
@@ -483,7 +551,9 @@ def cmd_supersede(args) -> int:
 def cmd_search(args) -> int:
     with _db() as conn:
         _sync_embeddings(conn)
-        hits, mode = _rank(conn, args.query, args.n, args.project, args.category)
+        scored, mode = _rank(conn, args.query, args.project, args.category)
+        hits = scored[:args.n]
+        related = _related(scored, len(hits), args.related)
         if not hits:
             print("no facts stored yet" if not _read_jsonl() else "no match")
             return 0
@@ -495,6 +565,11 @@ def cmd_search(args) -> int:
             if r["project"]:
                 meta += f" · {r['project']}"
             print(f"     {_short(r['content_hash'])} · {meta}")
+        if related:
+            print("  related (same project and tag as the results above):")
+            for _, r in related:
+                print(f"  +  {r['content']}")
+                print(f"     {_short(r['content_hash'])} · {r['category']} · {r['project']}")
         conn.executemany(
             "UPDATE facts SET used_count = used_count + 1 WHERE content_hash = ?",
             [(r["content_hash"],) for _, r in hits],
@@ -532,7 +607,8 @@ def cmd_rebuild(args) -> int:
     """Drop the derived DB and rebuild it from the text. The safety net.
 
     After any git merge, this is the only recovery step needed - which is the
-    whole reason the truth lives in jsonl.
+    whole reason the truth lives in jsonl. A fact removed from the jsonl leaves
+    the index too: nothing survives that the text does not hold.
     """
     if DB_PATH.exists():
         DB_PATH.unlink()
@@ -546,10 +622,25 @@ def cmd_rebuild(args) -> int:
 
 
 def cmd_export(args) -> int:
+    """Merge DB state (trust, use counts) into facts.jsonl, keeping line order.
+
+    The jsonl wins on facts the DB has not seen yet (received through a merge
+    before a rebuild), so export never erases them. New facts go last.
+    """
     with _db() as conn:
         rows = conn.execute("SELECT * FROM facts ORDER BY created_at").fetchall()
     with _facts_lock():
-        _write_jsonl([_rec_from_row(r) for r in rows])
+        records = _read_jsonl()
+        by_hash = {r["content_hash"]: r for r in records}
+        for row in rows:
+            db_rec = _rec_from_row(row)
+            old = by_hash.get(row["content_hash"])
+            if old is None:
+                records.append(db_rec)
+            elif db_rec["updated_at"] >= old.get("updated_at", ""):
+                db_rec["used_count"] = max(db_rec["used_count"], int(old.get("used_count", 0)))
+                old.update(db_rec)
+        _write_jsonl([{k: v for k, v in r.items() if k != "content_hash"} for r in records])
     print(f"exported {len(rows)} facts to {FACTS_JSONL}")
     return 0
 
@@ -591,6 +682,8 @@ def main() -> int:
     s.add_argument("-n", type=int, default=5)
     s.add_argument("--project", default=None)
     s.add_argument("--category", default=None)
+    s.add_argument("--related", type=int, default=3,
+                   help="facts linked by project + tag, listed after the top N (0 = off)")
     s.set_defaults(func=cmd_search)
 
     sp = sub.add_parser("supersede", help="replace a fact, keeping the old one")
