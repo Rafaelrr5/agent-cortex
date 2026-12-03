@@ -25,6 +25,10 @@ that doesn't build, a vendored upstream clone.
 - An agent session finished and you need to know what survived, and whether it
   belongs in history.
 - A tree has been dirty long enough that nobody remembers what is in it.
+- The repo lives on another device you can't shell into, but its folders are synced
+  by Google Drive: follow `references/remote-tree-via-drive.md` (Drive md5 checksums
+  against git blobs, with `scripts/drive_tree_vs_git.py`). Check every linked
+  worktree, not just the main checkout.
 - Don't use for: a tree you already understand and just want split (`commit-work`
   alone), pushing or opening PRs, or reconciling two agents' branches.
 
@@ -209,6 +213,13 @@ Then stop. Never push.
   This is invisible in the diff and in the import graph; only a scratch-worktree build
   (Step 4a) exposes it. When it happens, the agent's work cannot ship first: either
   both clusters go together, or the user decides.
+- **A file that is still growing belongs to a live agent session.** Right before
+  staging, re-run `git diff --stat` and compare the file's mtime with the clock. A
+  diff that grew since you first read it, or an mtime from the last few minutes while
+  other agents are running, means someone is mid-edit; committing would freeze their
+  half-finished work under your name. Stage only your own lines (see `commit-work`,
+  "Partial-staging a file someone else is editing") or report it and let the owner
+  finish.
 
 ## Verification
 

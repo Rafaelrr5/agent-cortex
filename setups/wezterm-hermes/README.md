@@ -111,18 +111,52 @@ was stubbed in this probe too; no GUI, model request or agent conversation ran.
 - A single WezTerm GUI/mux instance should own a profile's snapshot. Independent
   instances sharing that file can overwrite one another. Changing profiles
   within an existing pane is not tracked; configure separate homes/instances.
+  Pane IDs restart at 0 in every WezTerm process, so two GUI processes running
+  at once also write the same breadcrumb names. Do not launch this config with
+  `start --always-new-process`.
 - Sampling can miss changes made just before shutdown. A tab closed before the
   next successful sample may return; a session not yet breadcrumbed starts fresh.
+  If a logoff ends each tab's process one at a time, samples taken in between
+  can save a shrinking list and only the last tabs return. This config has no
+  guard for that; one that accepts a smaller tab count only after it has held
+  for about 10 seconds would prevent it.
 - Snapshot writes use a direct file write, not an atomic replacement. A crash
   during writing can lose the snapshot. Malformed input starts one fresh tab.
 - Deleted conversations can make Hermes refuse the recorded resume ID. This
   config does not inspect the session database. Remove the stale entry, or move
   aside `wezterm-tabs.json` to start fresh; your Hermes history stays intact.
+  Hermes writes a breadcrumb as soon as a session ID is assigned, so a tab that
+  was opened but never used can also come back with an ID that `--resume`
+  reports as "Session not found".
 - Foreground-process detection is intentionally coarse: Python counts as Hermes
   and an unknown process falls back to a fresh Hermes tab. Shells with inherited
   Hermes breadcrumbs can be classified as Hermes. It is not a process supervisor.
 - Config hot reload retains the original setup's permissive handling of existing
   panes; the age guard is strongest after normal application startup.
+
+## Troubleshooting
+
+- **The window closes at random and the tabs come back fine.** Look in the
+  Windows Application log for event 1000 and read the faulting module. If it is
+  the GPU vendor's OpenGL driver, switch the renderer: `config.front_end =
+  'WebGpu'`, with `config.webgpu_preferred_adapter` set to the Dx12 adapter from
+  `wezterm.gui.enumerate_gpus()`. Guard that call with `if wezterm.gui then`,
+  because the module is absent outside the GUI. `front_end` applies only to new
+  windows, so open a new window before closing the old one.
+- **The GUI freezes when several windows close.** The stable 20240203 release
+  bundles a ConPTY that can hang inside `ClosePseudoConsole`; in one setup that
+  was 3 freezes in 26 runs, against 0 in 31 on a 2026 nightly with the same
+  config. Count over at least five attempts, because one clean run hides a
+  1-in-5 hang.
+- **Checking that the config loads.** `wezterm show-keys` hides Lua runtime
+  errors; `wezterm ls-fonts` prints them.
+- **Testing changes.** Start a test GUI only with `--config-file <test copy>`
+  whose Hermes home points at a temporary directory. On Windows, overriding
+  `HOME` or `USERPROFILE` did not redirect WezTerm's config lookup, so a test
+  GUI without that flag loads your real `~/.wezterm.lua`, restores your real
+  tabs and overwrites the real snapshot. If you script a process started with
+  `--daemonize`, do not capture its output: the daemon keeps the pipes open and
+  the call hangs. Send its output to the null device instead.
 
 Keep `wezterm-tabs.json` and `terminal-sessions/` private. The IDs are not access
 credentials, but they identify your work. This repo publishes only code and tests.

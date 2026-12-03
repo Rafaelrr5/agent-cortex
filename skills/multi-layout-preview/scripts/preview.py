@@ -5,7 +5,7 @@ import sys
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--negative', choices=['console', 'clipping'])
+    parser.add_argument('--negative', choices=['console', 'clipping', 'overflow'])
     parser.add_argument('--browser', help='Optional installed Chromium executable')
     args = parser.parse_args()
     try:
@@ -32,13 +32,22 @@ def main():
                     page.evaluate("console.error('Deliberate test error')")
                 if args.negative == 'clipping':
                     page.evaluate("document.querySelector('[data-check]').style.width='1px'")
+                if args.negative == 'overflow':
+                    page.evaluate("document.body.insertAdjacentHTML('beforeend', '<div style=\"width:2000px;height:1px\"></div>')")
                 clipped = page.locator('[data-check]').evaluate_all('(els) => els.some(e => e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight)')
-                if errors or clipped:
-                    print(f'FAIL {layout}: console_errors={len(errors)}, clipped={clipped}')
+                # Horizontal page overflow on desktop and on a 390 px phone width.
+                overflow = []
+                for width, height in ((1280, 720), (390, 844)):
+                    page.set_viewport_size({'width': width, 'height': height})
+                    if page.evaluate('document.documentElement.scrollWidth > innerWidth'):
+                        overflow.append(width)
+                page.set_viewport_size({'width': 1280, 'height': 720})
+                if errors or clipped or overflow:
+                    print(f'FAIL {layout}: console_errors={len(errors)}, clipped={clipped}, overflow_at={overflow}')
                     browser.close()
                     return 1
                 page.screenshot(path=str(out / (layout + '.png')), full_page=True)
-                print(f'PASS {layout}: console_errors=0, clipped=False')
+                print(f'PASS {layout}: console_errors=0, clipped=False, overflow_at=[]')
             browser.close()
     except Exception as error:
         print('Browser unavailable or rendering failed. Run isolated-environment Python '

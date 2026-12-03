@@ -25,6 +25,13 @@ Hidden-window and console-flash problems belong to a separate hidden-process dia
 - A scheduler or bot types into existing windows, and text lands in the wrong window when
   several targets, or several jobs at the same minute, are handled.
 - You're writing a new tool that generates .ps1 launchers or uses clipboard + SendKeys.
+- An agent has to act on the user's live desktop unattended and must first know the
+  desktop is usable.
+- You need a screenshot of one specific window as evidence.
+- The user wants a desktop shortcut that opens a terminal already running a CLI in every
+  tab: see `references/terminal-launcher-shortcuts.md`.
+- A file will not delete ("in use"), or vendor software runs that the user never
+  installed: see `references/locked-files-and-bundled-software.md`.
 
 ## Procedure
 
@@ -73,12 +80,50 @@ Hidden-window and console-flash problems belong to a separate hidden-process dia
   serial promise chain/queue. Chain with `.catch` so one failure doesn't stall the rest.
 - **Show users the first line of PowerShell errors and log the full record.** ErrorRecord
   dumps are unreadable in a UI.
+- **Screenshot one window with `PrintWindow`, not `CopyFromScreen`.** A screen copy grabs
+  whatever is on top, and a minimized window yields a title-bar-sized bitmap. Restore it
+  without activating, capture with `PW_RENDERFULLCONTENT` (flag 2, needed for GPU-rendered
+  windows), then re-minimize. `scripts/capture_window.ps1 -ProcessId <pid>` does all of it.
+  Pass it native `C:/...` paths: git-bash `/tmp` paths do not exist for `powershell -File`.
+- **From git-bash, kill a process tree with `taskkill /PID <pid> /T /F` (single slashes).**
+  With MSYS path conversion disabled, the `//PID` escape is rejected as an invalid argument.
+
+## Acting on the user's live desktop
+
+- **Detect a locked screen with `LogonUI.exe` in `tasklist`.** While the screen is locked,
+  `OpenInputDesktop` still returns a desktop named `Default` and `GetForegroundWindow` is
+  non-zero, so neither proves the desktop is usable.
+- **Read idle seconds once, at the start** (`GetLastInputInfo` against `GetTickCount`).
+  Locked with idle already past several minutes means the user is away, whatever was said
+  earlier. Do the non-GUI preparation, check once more, then stop.
+- **Bound the wait and report BLOCKED with the reason** (peak idle seen, lock state)
+  instead of looping past the window the user set. Leave prepared files in place so a
+  retry starts at the step that needs the desktop.
+- **Human-only gates (captcha, login, 2FA): the user acts, the agent finishes the step.**
+  Never click the captcha. Fill the rest of the form first, so one tick and one click are
+  all that remain. Poll the page's accessibility text read-only and watch the checkbox
+  state as well as the page: a ticked reCAPTCHA expires after about two minutes. As soon
+  as the box reads checked, press Continue yourself.
+
+## Finding a flashing console
+
+Spawn rules for hidden processes live in the background-process skill. To find which
+process flashes a window, poll `Win32_Process` every 300 ms for new PIDs and print name,
+parent, grandparent and command line; the culprit is the parent whose child appears just
+before each console host. When a script reads `tasklist`, decode with `errors="replace"`:
+on localized Windows the "no tasks" message is in the OEM code page (cp850 on some
+locales), and a strict UTF-8 decode crashes the reader.
 
 ## Support files
 
 - `references/argv-quoting-and-test-harness.md`: the quoting function, the `--%` script
   template, the tested hostile-input corpus, the focus-guard snippet, and how to run the real
   generated PowerShell offline (stubbed cmdlets, node as fake exe, 8.3 path pitfall).
+- `references/terminal-launcher-shortcuts.md`: desktop `.lnk` that opens WezTerm with a CLI
+  in every tab: dedicated config, portable install, verification over the GUI's socket.
+- `references/locked-files-and-bundled-software.md`: a file "in use" that will not delete
+  (Restart Manager holder query, leftover handles), OEM-bundled software, UAC uninstall checks.
+- `scripts/capture_window.ps1`: evidence screenshot of one window by PID.
 
 ## Runnable public anchor
 

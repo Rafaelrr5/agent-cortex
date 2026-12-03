@@ -192,6 +192,22 @@ Write the message file with `write_file` — a multi-paragraph body does not sur
 `-m`. Use the OS scratch dir (`$LOCALAPPDATA/Temp` on Windows, `$TMPDIR` elsewhere),
 pass forward-slash paths to git, and repeat per commit.
 
+### Partial-staging a file someone else is editing
+
+To commit only your lines of a file another session is still changing, do not
+trust `git apply --cached` with a `-U0` hunk: with zero context the offsets went
+wrong and it staged the whole 184-line delta. Build the exact blob instead:
+
+```bash
+git show HEAD:<path> > <scratch>/file      # then insert only your lines at a unique anchor
+git ls-files -s <path>                     # read the file's mode
+git update-index --cacheinfo <mode>,$(git hash-object -w <scratch>/file),<path>
+```
+
+Assert the anchor occurs once and keep the file's own newline style. Afterwards
+`git diff --cached` must show only your lines and `git diff --stat` must still show
+the other session's work unstaged. The working copy is never touched.
+
 ## Step 8 — Close out
 
 ```bash

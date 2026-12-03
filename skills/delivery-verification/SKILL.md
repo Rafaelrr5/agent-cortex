@@ -19,8 +19,15 @@ and next step. Keep one canonical editable handoff, not two competing queues.
   Do not turn absent telemetry into zero failures.
 - After an external write, read back the exact target. Local tests do not prove deployment.
 - Resume from the handoff and validate local reality; stale notes are not installed state.
-- Permission failures are blockers, not invitations to bypass controls. Retry operational
-  failures only with a reason and a bounded budget.
+- Permission failures are blockers, not invitations to bypass controls. Retry an
+  operational failure at most twice, each time by a different route or hypothesis. Stop
+  an identical call that keeps returning the same result and work from the context you
+  already have; do not ask the user to repeat context you can recover.
+- When several sessions touched one artifact, compare the live state with the local
+  source before republishing: a full republish from a stale source undoes another
+  session's work. Find generators that overwrite files people edit by hand and make them
+  keep that state. Note in the project log what drifted and how to avoid writing around
+  the generator.
 
 ## Evidence contract
 

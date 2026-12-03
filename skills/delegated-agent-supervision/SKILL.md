@@ -66,6 +66,25 @@ report what you would need and why. Do not do it.
 Name the files **even when the agent is working alone**. Never write "the whole
 tree is yours."
 
+Put the absolute repository root and interpreter path in every brief, even when
+the launch already sets a working directory. A spawned agent's shell can start
+somewhere else; with only relative paths, one child ran repeated whole-drive
+searches before it found the repository it had been given. Require a `cwd` check
+as its first step and forbid drive-wide discovery. For a `hermes` child, also
+pass `--in <repo>` on launch and resume. An exit code of 0 does not prove the run
+finished: check that the expected report and test artifacts exist.
+
+### Worktrees that share a dependency junction
+
+Isolating an agent in a `git worktree` often means linking `node_modules` (or a
+similar dependency folder) from the main checkout with a Windows junction. To
+remove that worktree, unlink the junction first (`cmd /c rmdir
+<worktree>\node_modules` removes only the link), then run `git worktree remove`.
+Observed: `git worktree remove --force` followed the junction, deleted part of
+the main checkout's `node_modules` (`.bin` was gone), then failed with
+`Filename too long`. Recovery was `npm ci` in the main checkout, then a rebuild
+and test run.
+
 ### Concurrent agents
 
 Disjoint file lists, and name the other agent's files as off-limits:
@@ -81,6 +100,10 @@ attribution**: two agents landing commits minutes apart each partly credited
 the other's improvement to itself. When you need to know which change caused an
 effect, either serialize the runs or demand a controlled measurement that
 isolates the one variable.
+
+Before you delegate, look for another agent already working in the same tree
+(recent unexplained changes, a running process). Coordinate, split the files, or
+wait.
 
 ## Law 2 — Verify Before You Relay
 
@@ -101,6 +124,10 @@ render boundary/key frames from the current source, and probe the final artifact
 See `references/timeline-media-verification.md` for the failure pattern and a
 compact verification recipe.
 
+A child can report done while a process it started in the background (a render,
+a test suite) is still running. Check the process or the artifact before you
+relay success.
+
 ### Self-reports observed to be wrong
 
 | Claim | Reality |
@@ -111,6 +138,13 @@ compact verification recipe.
 | "this test failure is pre-existing" | True here — but only confirmed by checking out the prior commit and re-running |
 
 A claimed pre-existing failure costs one command to verify. Do it.
+
+**A reviewer's reproduction probe can be blind to the fix.** A probe written to
+show data loss checked only the storage keys that existed before the fix. The
+fix saved the data under a new key, so the probe still printed "lost". Before
+relaying "fixed" or "still broken", extend the probe to observe the fix's
+mechanism and run it against both the baseline and the fixed tree. The pair of
+outputs is the evidence.
 
 ### Session-limit exit ≠ failed task: check the diff first
 
@@ -135,6 +169,24 @@ fronts (controls, a pre-game screen, fullscreen HUD, and a visual rebuild);
 `node --check` + an ID/class cross-check + a headless-Chrome screenshot confirmed
 the whole thing was functional. Treating the exit code alone as failure would
 have thrown away finished, correct work.
+
+### On Windows, a rewritten file is a CRLF landmine
+
+An agent that rewrites a file with a Python script on Windows writes CRLF, and
+git then sees the whole file as changed. Observed: 11 real lines arrived as a
+2,445-line diff, and another commit carried a 541-line phantom deletion. A
+commit like that ruins `blame` for that file, and `git show --stat` hides the
+real change inside the noise.
+
+```bash
+git diff --stat <file>                   # absurd number = suspect
+git diff --ignore-cr-at-eol --stat <f>   # drops to ~10 lines => it is CRLF
+```
+
+Normalize back to the file's original line endings before committing. Your own
+writes can do the same. To count line endings, use `git ls-files --eol <paths>`
+or Python `open(p, 'rb').read().count(b'\r')`, not `grep -c $'\r$'` through an
+agent's terminal tool, which gave wrong counts in both directions.
 
 ### Ask for measurements, not adjectives
 
@@ -291,6 +343,16 @@ One-shot `-p` / `exec` runs are **not steerable mid-flight**. The only levers
 are the prompt you started with and killing the process. Everything you care
 about must be in the prompt before launch.
 
+Hermes `delegate_task` children are steerable. When the user changes a
+parameter while a child is working, send `delegate_task(action='steer',
+subagent_id=..., message=...)` with the new rule and where to record it, then
+tell the user it was passed on. Waiting for completion and re-dispatching builds
+the same work twice.
+
+Pass credentials to any child as a file path with "load it, never print or
+commit the values", never as literal values. The brief lands in transcripts and
+logs.
+
 If a run starts producing out-of-scope commits, kill it rather than letting it
 accumulate more:
 
@@ -339,8 +401,11 @@ Before launch:
 After completion:
 - [ ] `git log` / `git status --porcelain` reviewed for scope violations
 - [ ] The requested fix confirmed present in the diff
+- [ ] The child's "gaps / not done" list read against the user's original complaint: a gap on the path the user reported is a blocker, not a footnote
+- [ ] Its branch rebased on the current main, then rebuilt and retested, because other sessions move main while the child works
 - [ ] Key numbers independently re-measured
 - [ ] Timeline/batch coverage independently recomputed when the artifact spans segments
 - [ ] Boundary/key frames rendered and final container probed for media outputs
 - [ ] "Pre-existing failure" claims verified against the prior commit
+- [ ] Migrations or config the agent wrote checked for edits to pre-existing objects (policies, grants, constraints on tables the task did not own). Staying inside the file list is not staying inside the scope, and the agent's own tests only cover its new code
 - [ ] Attribution checked if agents ran concurrently
