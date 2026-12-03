@@ -136,27 +136,6 @@ fronts (controls, a pre-game screen, fullscreen HUD, and a visual rebuild);
 the whole thing was functional. Treating the exit code alone as failure would
 have thrown away finished, correct work.
 
-### Recuperacao depois de timeout de delegacao
-
-Uma nova tarefa delegada isolada NAO herda o contexto do worker expirado. Nunca peça 'use o que você já coletou' sem fornecer a coleta: passe o caminho do transcript e autorize sua leitura, ou inclua as evidências concretas no contexto. Exija checkpoint de achados em arquivo antes da exploração longa; um JSON vazio criado por um worker sem contexto não recupera a revisão e não conta como cobertura. Em fan-out grande, valide uma execução pelo mesmo launcher real antes do lote e interrompa novos dispatches ao identificar quota/429, em vez de repetir a falha por todo o inventário. Não substitua o executor expressamente escolhido pelo usuário.
-
-
-Leia o diff e execute os testes ja gravados antes de repetir a implementacao. Confira tambem o script de testes do projeto: arquivos novos deixados pelo worker podem existir sem entrar no comando canonico, produzindo GREEN apenas da suite antiga. Redistribua somente o restante em escopos menores: o limite pode interromper depois de GREEN, ou entre RED e GREEN. Preserve o cron de publicacao pausado enquanto fontes parcialmente escritas nao passaram pela revisao; registre explicitamente essa pausa no handoff. Saida sem resumo nao prova ausencia de artefatos. Execute cada suite com exit code proprio ou agregue os codigos: comandos separados por ponto-e-virgula podem terminar com exit 0 do ultimo comando apesar de suites anteriores falharem. Em adapters subprocess, propague o home resolvido pelo contexto ao ambiente filho; herdar apenas os.environ pode acessar o perfil errado mesmo com argv correto.
-
-### Preflight de fan-out e cobertura real
-
-Antes de multiplicar workers na mesma rota, valide um canario representativo com leitura inocua por ferramenta e retorno final. Inferencia de texto sozinha nao prova suporte a tool calling; catalogo/config nao prova compatibilidade com a conta, endpoint e payload. Isto e teste funcional necessario, nao polling de cota. Reutilize evidencia recente apenas se a rota efetiva e o caminho de ferramentas forem os mesmos. Se o canario falhar por erro comum de provider, pause o lote; nao reproduza o erro em todas as unidades. Corrija apenas dentro da autorizacao existente ou use alternativa ja autorizada.
-
-Em auditoria "cada unidade", persista inventario com identificador, arquivo/simbolo, executor e evidencia por unidade. Agregue contagens por codigo. Worker sem relatorio/teste e inconclusivo; nao o conte como auditado nem preencha achados plausiveis. Rodar menos workers simultaneos e permitido por capacidade real, mas nao reduzir silenciosamente a cobertura pedida.
-
-### Servidor de teste precisa de identidade
-
-Antes de testar, confira o dono da porta, comando, PID e horario de criacao. Nunca mate todo processo da porta ou limpe estado por conveniencia: encerre somente recursos comprovadamente seus e autorizados; caso contrario escolha porta/diretorio isolados. Confirme readiness e identidade da instancia, nao apenas HTTP 200. EADDRINUSE pode deixar os testes atingindo servidor antigo. Ao encerrar, confira filhos e listener; matar wrapper npm nao garante que node terminou.
-
-### Model swaps require tracing every request boundary
-
-Before migrating an agent's model, inspect all direct SDK calls as well as shared adapters. A small calendar/classifier pre-pass can bypass the normalizer used by the main streaming loop; a new model's default thinking can then consume its tiny output budget and silently trigger a fallback. Test outgoing parameters for each real path, including thinking-off and streaming fallback, and preserve summary-role exceptions and unrelated provider pins. Mock shims must expose the same pure normalizer as the generated bundle or integration tests cannot exercise the contract.
-
 ### Ask for measurements, not adjectives
 
 ```

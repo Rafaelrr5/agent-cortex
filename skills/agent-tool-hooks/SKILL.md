@@ -28,6 +28,7 @@ Two worked hooks ship in `scripts/`, one per answer type:
 
 - `force_background.py` (modify): every `terminal` call runs in the background
   and notifies on exit. A behaviour preference, enforced instead of requested.
+  It is here to show the mechanics; read the last pitfall before enabling it.
 - `refuse_force_push.py` (block): refuses `git push --force`, `+ref`, `--delete`
   and `:ref` pushes that would rewrite `main`, `master`, `production` or
   `release`, plus any force push with no explicit branch (the hook cannot tell
@@ -119,6 +120,14 @@ commit `4e4cf69` (November 2026).
   truly matters.
 - **A hook that is slow is a tax on every call.** Keep timeouts low (10 s) and
   the script free of network calls.
+- **A convenient hook can cost more than it saves.** Forcing every terminal
+  call into the background looked free and was removed from the real setup
+  after real use showed the cost: every command came back as a process id instead of its
+  output, so the agent had to poll for results it used to get at once, and
+  every exit notification woke a new turn that found nothing to do. Before
+  keeping a modify hook, count what it adds per call (extra round trips, empty
+  wake-ups, lost output), not only what it prevents. Scope it narrowly instead,
+  for example only for commands that start a server or a long build.
 
 ## Verification
 

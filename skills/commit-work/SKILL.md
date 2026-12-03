@@ -180,16 +180,6 @@ Run what the diff touches, not the whole matrix. Never pipe a check through
 `tail`/`head`/`|| echo` — that masks the exit code. A check fails: fix it inside the
 same commit; do not commit red and do not weaken the test.
 
-### Dirty-tree test isolation
-
-When tests discover untracked files outside the commit scope, also run the focused
-suite from a scratch snapshot populated from the staged Git tree and its tracked
-runtime dependencies. Do not copy the dirty worktree wholesale: excluded fixtures
-can pass falsely or conceal missing committed dependencies. Record working-tree and
-snapshot test counts separately, then verify `HEAD^{tree}` equals the tested staged
-tree after committing. Hash excluded dirty files before and after to prove that
-hooks and test execution left other owners' work unchanged.
-
 ## Step 7 — Stage and commit
 
 ```bash
@@ -255,25 +245,6 @@ The run succeeded when every path from Step 1 is either committed or explicitly
 reported as left behind; `git log -<N>` shows one subject per reviewable claim;
 `git show --stat HEAD` contains no unrelated file; and the trailer matches what Step 2
 found in the corpus.
-
-## Recovery and dependency verification
-
-- After worker timeout, inspect HEAD, index and completed test logs before retrying. A post-commit hook can outlive the caller even after the commit exists; verify its exact tree and do not duplicate it.
-- For missing npm peer modules after `npm ci`, inspect effective `legacy-peer-deps` and the existing lockfile before adding dependencies. Reproduce with explicit peer resolution in an isolated copy; a global npm setting can omit locked peers and masquerade as a missing manifest dependency.
-- Do not fan out multiple heavy test/build processes per repository during portfolio commits. Prefer one bounded verification process per repo and checkpoint candidate trees/logs before committing; resource contention causes false timeout blockers.
-
-## Windows partial-staging verification
-
-- Write generated unified patches as UTF-8 bytes with LF newlines, not Python's
-  default Windows text translation: CRLF patch context can fail against LF blobs.
-  Run `git apply --cached --check` before applying; preserve the working files.
-- When independent features share a file, test the intermediate staged content,
-  not only the combined working tree. For Node TypeScript actions, a temporary
-  `registerHooks` loader can substitute a scratch source at the original module
-  URL while retaining real relative imports and in-memory SQLite tests. Compare
-  that source to `git show :path` before committing; keep helpers outside the repo.
-- Hash scoped files and check branch, HEAD, and staged paths before each commit.
-  Stop the affected group when external edits invalidate the tested snapshot.
 
 ## Project notes
 
