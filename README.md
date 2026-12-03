@@ -24,6 +24,7 @@ python cortex.py add "Scheduled jobs written as .sh fail silently on Windows: \
 the scheduler spawns with a narrow PATH and cannot find bash" --category gotcha
 
 python cortex.py search "my cron job does nothing and reports no error" -n 5
+python cortex.py search "release steps" --related 3  # then facts sharing project + tag
 python cortex.py supersede <hash> "the corrected version of that fact"
 python cortex.py stats
 ```
@@ -67,7 +68,7 @@ so. It never crashes for a missing optional dependency.
 
 ---
 
-## `skills/` — 39 procedures
+## `skills/` — 45 procedures
 
 Markdown documents, readable by a human and loadable by any agent that supports
 skill files. They encode the checks, not the happy path.
@@ -99,11 +100,14 @@ skill files. They encode the checks, not the happy path.
 | [`domain-dns-cutover`](skills/domain-dns-cutover) | Move a domain to new hosting and verify at the authoritative nameserver, not at your resolver's cache. |
 | [`custom-domain-email`](skills/custom-domain-email) | Own-domain email: SPF, DKIM, DMARC, and diagnosing why mail lands in spam. |
 | [`supabase-auth-debugging`](skills/supabase-auth-debugging) | Login, OAuth and email-link failures, diagnosed by symptom rather than by guesswork. |
+| [`production-readiness-audit`](skills/production-readiness-audit) | Is a live app ready? Secrets listed by name only, old preview revisions that still hold production keys, a backup that counts only after a restore drill, and the test gate inside the build every deployer uses. |
+| [`disk-space-reclaim`](skills/disk-space-reclaim) | A disk filling up: map what must not break first (running processes, services, paths scheduled jobs use), then delete only what regenerates. |
 
 ### Running Hermes
 
 Operating notes for [Hermes Agent](https://github.com/NousResearch/hermes-agent),
-checked against v0.21. Behaviour that changes between releases says so and points
+checked against v0.21 (later additions against the main branch of December
+2026). Behaviour that changes between releases says so and points
 at the source file to re-read.
 
 | Skill | What it is for |
@@ -116,6 +120,9 @@ at the source file to re-read.
 | [`hermes-session-forensics`](skills/hermes-session-forensics) | "My messages disappeared": prove from the session store whether anything was deleted or only rewound out of view, name the trigger from the logs, and recover by export. Ships a session-harvest script with a self-test. |
 | [`hermes-core-patching`](skills/hermes-core-patching) | Fix Hermes' own source while running from it: reproduce outside first, re-read before every edit, baseline in a shared clone, test with the project runner, and report the change as a carried patch. |
 | [`hermes-dashboard-plugins`](skills/hermes-dashboard-plugins) | Build a dashboard tab with zero core patches: folder layout, the opt-in enable, when the API mounts without a restart and when it needs one, and review lessons for plugins that touch credentials. |
+| [`hermes-profile-fleet`](skills/hermes-profile-fleet) | A small team of specialist profiles on one Kanban board: non-overlapping roles, the minimum toolsets each needs, one dispatcher. Model choice is the assignee, because upstream declined automatic difficulty routing. |
+| [`session-review-loop`](skills/session-review-loop) | Read many past sessions out of band, find what keeps going wrong, and propose memory or skill fixes with the evidence attached. Nothing is applied until a human says yes. Ships a read-only digest script with a self-test. |
+| [`agent-behavior-diagnosis`](skills/agent-behavior-diagnosis) | "It got dumber": check reasoning effort, forced hooks, a full memory and rule wording before blaming the model, and name which fix cured which symptom. |
 
 ### Planning
 
@@ -147,6 +154,7 @@ at the source file to re-read.
 | [`new-project-scaffolding`](skills/new-project-scaffolding) | Start a new project inheriting the conventions the rest of your work already uses. |
 | [`codebase-inspection`](skills/codebase-inspection) | Size up an unfamiliar codebase: lines, languages, test-to-source ratio. |
 | [`blocked-page-recovery`](skills/blocked-page-recovery) | A fetch that returns 403, 429, a paywall or a bot wall, and what to try in what order. |
+| [`browser-session-via-cdp`](skills/browser-session-via-cdp) | Drive a browser where the user is already logged in, through the DevTools protocol: why Chrome now ignores the debug port on the default profile, a dedicated profile with one manual login, and handing captchas back to a human. |
 
 ### Runnable verification examples
 
