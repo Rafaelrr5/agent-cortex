@@ -38,12 +38,14 @@ class CortexCase(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_cli(self, *args):
-        env = dict(os.environ, HOME=str(self.home), CORTEX_HOME=str(self.home / ".cortex"),
-                   CORTEX_DEVICE="test", CORTEX_MODEL=self.model)
-        out = subprocess.run([sys.executable, str(CORTEX), *args], env=env,
+    def env(self):
+        return dict(os.environ, HOME=str(self.home), CORTEX_HOME=str(self.home / ".cortex"),
+                    CORTEX_DEVICE="test", CORTEX_MODEL=self.model)
+
+    def run_cli(self, *args, code=0):
+        out = subprocess.run([sys.executable, str(CORTEX), *args], env=self.env(),
                              capture_output=True, text=True)
-        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.returncode, code, out.stdout + out.stderr)
         return out.stdout
 
     def add_all(self):
@@ -115,6 +117,130 @@ class CortexCase(unittest.TestCase):
         before = self.jsonl_contents()
         self.run_cli("export")
         self.assertEqual(self.jsonl_contents(), before)
+
+    # ---- search quality -------------------------------------------------
+    def test_stopword_overlap_does_not_outrank_the_identifier(self):
+        # "the"/"release" overlap used to win the lexical bonus outright.
+        self.add_all()
+        self.run_cli("add", "Release notes are written in the changelog before the tag",
+                     "--project", "api", "--tags", "docs")
+        out = self.run_cli("search", "the STAGING token for the release script", "-n", "1",
+                           "--related", "0")
+        self.assertIn("staging token", out.split("1.", 1)[1].splitlines()[0])
+
+    def test_tags_and_project_are_searchable(self):
+        if not self.model.startswith("none/"):
+            self.skipTest("lexical ranking only")
+        self.add_all()
+        out = self.run_cli("search", "cache", "-n", "1", "--related", "0")
+        self.assertIn("Cache warms at boot", out)
+        out = self.run_cli("search", "ui", "-n", "1", "--related", "0")
+        self.assertIn("Buttons use the shared theme", out)
+
+    def test_plural_finds_singular(self):
+        if not self.model.startswith("none/"):
+            self.skipTest("lexical ranking only")
+        self.add_all()
+        out = self.run_cli("search", "rollbacks", "-n", "1", "--related", "0")
+        self.assertIn("Rollback uses the previous image tag", out)
+
+    def test_old_index_schema_is_upgraded_in_place(self):
+        if not self.model.startswith("none/"):
+            self.skipTest("lexical ranking only")
+        self.add_all()
+        with sqlite3.connect(self.db) as conn:
+            conn.execute("DROP TABLE facts_fts")
+            conn.execute("CREATE VIRTUAL TABLE facts_fts USING fts5("
+                         "content, content='facts', content_rowid='rowid')")
+            conn.execute("INSERT INTO facts_fts(facts_fts) VALUES ('rebuild')")
+        out = self.run_cli("search", "ui", "-n", "1", "--related", "0")
+        self.assertIn("Buttons use the shared theme", out)
+
+    # ---- memory management ----------------------------------------------
+    def test_git_pull_is_visible_without_rebuild(self):
+        self.add_all()
+        with self.jsonl.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"content": "Pulled from another machine: use pnpm"}) + "\n")
+        out = self.run_cli("search", "pnpm", "-n", "1", "--related", "0")
+        self.assertIn("use pnpm", out)
+        lines = self.jsonl.read_text("utf-8").splitlines()
+        self.jsonl.write_text("\n".join(l for l in lines if "Cache warms" not in l) + "\n",
+                              encoding="utf-8")
+        out = self.run_cli("search", "cache warms boot", "-n", "5", "--related", "0")
+        self.assertNotIn("Cache warms at boot", out)
+
+    def test_missing_jsonl_does_not_empty_the_db(self):
+        self.add_all()
+        self.jsonl.unlink()
+        self.run_cli("search", "release script")
+        self.run_cli("stats")
+        self.run_cli("rebuild", code=1)
+        self.run_cli("export")
+        self.assertEqual(set(self.jsonl_contents()), {c for c, _, _ in DEPLOY})
+
+    def test_rebuild_then_export_leaves_jsonl_untouched(self):
+        self.add_all()
+        before = self.jsonl.read_bytes()
+        self.run_cli("rebuild")
+        self.run_cli("export")
+        self.assertEqual(self.jsonl.read_bytes(), before)
+
+    def test_usage_counts_survive_rebuild(self):
+        self.add_all()
+        self.run_cli("search", "shared theme", "-n", "1", "--related", "0")
+        self.run_cli("rebuild")
+        self.run_cli("export")
+        rec = [json.loads(l) for l in self.jsonl.read_text("utf-8").splitlines()
+               if "shared theme" in l][0]
+        self.assertEqual(rec["used_count"], 1)
+
+    def test_merged_duplicate_keeps_the_superseded_state(self):
+        # merge=union can leave the old "current" line above the "superseded" one.
+        self.jsonl.parent.mkdir(parents=True)
+        cur = {"content": "Wrong fact", "status": "current", "updated_at": "2026-01-01 00:00:00"}
+        old = dict(cur, status="superseded", superseded_by="x", updated_at="2026-02-01 00:00:00")
+        self.jsonl.write_text(json.dumps(cur) + "\n" + json.dumps(old) + "\n", encoding="utf-8")
+        self.run_cli("rebuild")
+        out = self.run_cli("search", "wrong fact", "-n", "5", "--related", "0")
+        self.assertNotIn("Wrong fact", out)
+
+    def test_supersede_refuses_ambiguous_or_stale_targets(self):
+        self.add_all()
+        before = self.jsonl.read_bytes()
+        self.run_cli("supersede", "", "anything", code=1)            # matches every fact
+        self.run_cli("feedback", "%", "--good", code=1)              # LIKE wildcard
+        h = self.hash_of(DEPLOY[0][0])
+        self.run_cli("supersede", h, DEPLOY[0][0], code=1)           # same content
+        self.assertEqual(self.jsonl.read_bytes(), before)
+        self.run_cli("supersede", h, "Deploys use the release script")
+        self.run_cli("supersede", h, "A fork of an old belief", code=1)  # already superseded
+
+    def test_supersede_onto_an_existing_fact_adds_no_duplicate(self):
+        self.add_all()
+        self.run_cli("supersede", self.hash_of(DEPLOY[0][0]), DEPLOY[1][0])
+        contents = self.jsonl_contents()
+        self.assertEqual(contents.count(DEPLOY[1][0]), 1)
+        out = self.run_cli("search", "staging token", "-n", "5", "--related", "0")
+        self.assertIn(DEPLOY[1][0], out)
+
+    def test_parallel_writers_lose_nothing(self):
+        procs = [subprocess.Popen([sys.executable, str(CORTEX), "add", f"parallel fact {i}"],
+                                  env=self.env(), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                 for i in range(16)]
+        errors = [p.communicate()[1].decode() for p in procs if p.wait() != 0]
+        self.assertEqual(errors, [])
+        self.assertEqual(sorted(self.jsonl_contents()), sorted(f"parallel fact {i}" for i in range(16)))
+        self.assertEqual(self.db_contents(), set(self.jsonl_contents()))
+
+    def test_search_quality_floor(self):
+        # Regression guard on the labelled benchmark in tests/eval/ (lexical mode).
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import eval_search
+        s = eval_search.summarise(eval_search.run(CORTEX, self.model)["rows"])
+        self.assertEqual(s["leak"], 0)
+        self.assertEqual(s["all/exact"]["hit@1"], 1.0)
+        floor = 0.80 if self.model.startswith("none/") else 0.95
+        self.assertGreaterEqual(s["all/single"]["hit@5"], floor)
 
 
 @unittest.skipUnless(os.environ.get("CORTEX_TEST_MODEL"), "set CORTEX_TEST_MODEL for semantic mode")

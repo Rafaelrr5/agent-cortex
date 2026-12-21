@@ -1,0 +1,66 @@
+{"id": 1, "content": "Deploys run through scripts/release.sh, never by hand from a laptop", "project": "api", "tags": "deploy", "category": "pattern", "status": "current"}
+{"id": 2, "content": "release.sh needs STAGING_TOKEN exported before it starts, otherwise it exits with code 3", "project": "api", "tags": "deploy", "category": "gotcha", "status": "current"}
+{"id": 3, "content": "Rollback means redeploying the previous image tag; the database is never rolled back", "project": "api", "tags": "deploy,rollback", "category": "decision", "status": "current"}
+{"id": 4, "content": "Database migrations run before the new container starts, in a separate job", "project": "api", "tags": "deploy,db", "category": "pattern", "status": "current"}
+{"id": 5, "content": "createServiceRoleClient bypasses row level security and must only run on the server", "project": "api", "tags": "auth", "category": "gotcha", "status": "current"}
+{"id": 6, "content": "Session cookies are httpOnly, SameSite=Lax and expire after 7 days", "project": "api", "tags": "auth", "category": "decision", "status": "current"}
+{"id": 7, "content": "Login rate limit is 5 attempts per minute per IP, enforced in the edge middleware", "project": "api", "tags": "auth", "category": "pattern", "status": "current"}
+{"id": 8, "content": "Password reset links expire after 30 minutes and work only once", "project": "api", "tags": "auth", "category": "decision", "status": "current"}
+{"id": 9, "content": "The orders table is partitioned by month; queries without a date filter scan every partition", "project": "api", "tags": "db", "category": "gotcha", "status": "current"}
+{"id": 10, "content": "Use connection pooling through PgBouncer on port 6543; port 5432 is for migrations only", "project": "api", "tags": "db", "category": "pattern", "status": "current"}
+{"id": 11, "content": "N+1 queries in the invoice list were fixed by a single join with line_items", "project": "api", "tags": "db", "category": "history", "status": "current"}
+{"id": 12, "content": "API errors return {error: {code, message}}; never leak stack traces to the client", "project": "api", "tags": "errors", "category": "pattern", "status": "current"}
+{"id": 13, "content": "Webhook handlers must be idempotent: Stripe retries the same event for up to 3 days", "project": "api", "tags": "payments,stripe", "category": "gotcha", "status": "current"}
+{"id": 14, "content": "Stripe signature checks need the raw request body, so the JSON parser is disabled on /webhooks", "project": "api", "tags": "payments,stripe", "category": "gotcha", "status": "current"}
+{"id": 15, "content": "Prices are stored as integer cents, never as floats", "project": "api", "tags": "payments", "category": "decision", "status": "current"}
+{"id": 16, "content": "Buttons and inputs use the shared theme tokens from theme.ts; no hex colours inside components", "project": "web", "tags": "ui", "category": "pattern", "status": "current"}
+{"id": 17, "content": "Dark mode follows the system setting and is stored in localStorage under 'theme'", "project": "web", "tags": "ui", "category": "pattern", "status": "current"}
+{"id": 18, "content": "Images go through next/image with explicit width and height to avoid layout shift", "project": "web", "tags": "perf", "category": "pattern", "status": "current"}
+{"id": 19, "content": "The cache warms at boot by prefetching the 50 most visited product pages", "project": "web", "tags": "cache", "category": "pattern", "status": "current"}
+{"id": 20, "content": "CDN cache for HTML is 60 seconds with stale-while-revalidate; assets are immutable for a year", "project": "web", "tags": "cache", "category": "decision", "status": "current"}
+{"id": 21, "content": "Forms validate with zod on both client and server; the server schema is the source of truth", "project": "web", "tags": "forms", "category": "pattern", "status": "current"}
+{"id": 22, "content": "Vitest on Node 25 needs --no-webstorage or localStorage is undefined in jsdom tests", "project": "web", "tags": "testing", "category": "gotcha", "status": "current"}
+{"id": 23, "content": "End-to-end tests run against a seeded database that is reset before each spec file", "project": "web", "tags": "testing", "category": "pattern", "status": "current"}
+{"id": 24, "content": "Feature flags are read once per request from the flags table and cached for 30 seconds", "project": "web", "tags": "flags", "category": "pattern", "status": "current"}
+{"id": 25, "content": "Analytics events only fire after the user accepts the cookie banner", "project": "web", "tags": "privacy", "category": "decision", "status": "current"}
+{"id": 26, "content": "The Android build needs JDK 17; JDK 21 breaks the pinned Gradle plugin", "project": "mobile", "tags": "build", "category": "gotcha", "status": "current"}
+{"id": 27, "content": "iOS push notifications need the APNs key uploaded to the push provider, not the certificate", "project": "mobile", "tags": "push", "category": "gotcha", "status": "current"}
+{"id": 28, "content": "Deep links use the scheme myapp:// and are tested with adb shell am start", "project": "mobile", "tags": "links", "category": "pattern", "status": "current"}
+{"id": 29, "content": "Offline mode queues writes in SQLite and replays them when the network returns", "project": "mobile", "tags": "offline", "category": "pattern", "status": "current"}
+{"id": 30, "content": "App store screenshots are generated from the Storybook stories, not taken by hand", "project": "mobile", "tags": "release", "category": "pattern", "status": "current"}
+{"id": 31, "content": "Over-the-air updates may only change JavaScript; native module changes need a store release", "project": "mobile", "tags": "release", "category": "gotcha", "status": "current"}
+{"id": 32, "content": "Production runs on two VMs behind a load balancer; a deploy drains one VM at a time", "project": "infra", "tags": "deploy", "category": "pattern", "status": "current"}
+{"id": 33, "content": "Backups run nightly at 03:00 UTC and are kept for 30 days in object storage", "project": "infra", "tags": "backup", "category": "pattern", "status": "current"}
+{"id": 34, "content": "A restore was last tested in March and took 40 minutes for 12 GB", "project": "infra", "tags": "backup", "category": "history", "status": "current"}
+{"id": 35, "content": "Disk alerts fire at 85%; the usual culprit is Docker build cache, cleared with docker builder prune", "project": "infra", "tags": "disk", "category": "gotcha", "status": "current"}
+{"id": 36, "content": "TLS certificates renew automatically through certbot; the renew timer is checked weekly", "project": "infra", "tags": "tls", "category": "pattern", "status": "current"}
+{"id": 37, "content": "SSH only accepts keys; password login is disabled on every host", "project": "infra", "tags": "security", "category": "decision", "status": "current"}
+{"id": 38, "content": "Secrets live in the vault and are injected as environment variables at start, never committed", "project": "infra", "tags": "security", "category": "decision", "status": "current"}
+{"id": 39, "content": "Cron jobs log to journald; read them with journalctl --user -u <unit>", "project": "infra", "tags": "cron", "category": "pattern", "status": "current"}
+{"id": 40, "content": "The server timezone is UTC; user-facing times are converted in the frontend", "project": "infra", "tags": "time", "category": "decision", "status": "current"}
+{"id": 41, "content": "The nightly ETL loads events into the warehouse in batches of 10k rows", "project": "data", "tags": "etl", "category": "pattern", "status": "current"}
+{"id": 42, "content": "Duplicate events are dropped by event_id before loading, not after", "project": "data", "tags": "etl", "category": "decision", "status": "current"}
+{"id": 43, "content": "Dashboards read from materialised views refreshed every hour", "project": "data", "tags": "dashboards", "category": "pattern", "status": "current"}
+{"id": 44, "content": "Personal data is pseudonymised with a salted hash before it reaches the warehouse", "project": "data", "tags": "privacy", "category": "decision", "status": "current"}
+{"id": 45, "content": "Data older than 2 years is archived to cold storage and removed from the warehouse", "project": "data", "tags": "privacy,retention", "category": "decision", "status": "current"}
+{"id": 46, "content": "The agent must verify a subagent's claims with real output before reporting success", "project": "agent", "tags": "subagents", "category": "pattern", "status": "current"}
+{"id": 47, "content": "Long tasks write progress to a workspace file so a timeout does not lose work", "project": "agent", "tags": "workflow", "category": "pattern", "status": "current"}
+{"id": 48, "content": "LLM calls retry on an empty response with exponential backoff, at most 3 times", "project": "agent", "tags": "llm", "category": "pattern", "status": "current"}
+{"id": 49, "content": "Prompts sent to subagents are full English sentences; compressed prompts caused wrong implementations", "project": "agent", "tags": "subagents", "category": "gotcha", "status": "current"}
+{"id": 50, "content": "The embedding model is paraphrase-multilingual-mpnet-base-v2, with 768 dimensions", "project": "agent", "tags": "memory", "category": "decision", "status": "current"}
+{"id": 51, "content": "facts.jsonl is the source of truth; the SQLite index is rebuilt from it after every merge", "project": "agent", "tags": "memory", "category": "decision", "status": "current"}
+{"id": 52, "content": "O relatório mensal é enviado até o dia 5 de cada mês para a coordenação", "project": "school", "tags": "relatorio", "category": "pattern", "status": "current"}
+{"id": 53, "content": "As aulas de robótica usam kits Lego e começam às 14h nas terças", "project": "school", "tags": "aulas", "category": "pattern", "status": "current"}
+{"id": 54, "content": "A nota fiscal de serviço é emitida pela prefeitura até o último dia útil do mês", "project": "finance", "tags": "impostos", "category": "pattern", "status": "current"}
+{"id": 55, "content": "O backup das fotos do celular vai para o Google Drive toda noite", "project": "personal", "tags": "backup", "category": "pattern", "status": "current"}
+{"id": 56, "content": "Para trocar a senha do Wi-Fi, acesse 192.168.0.1 com o usuário admin", "project": "personal", "tags": "rede", "category": "pattern", "status": "current"}
+{"id": 57, "content": "Release notes are written in CHANGELOG.md before tagging a version", "project": "api", "tags": "docs", "category": "pattern", "status": "current"}
+{"id": 58, "content": "Theme park tickets for the team offsite are booked through HR", "project": "hr", "tags": "events", "category": "general", "status": "current"}
+{"id": 59, "content": "The logo image must never be stretched or recoloured", "project": "web", "tags": "brand", "category": "pattern", "status": "current"}
+{"id": 60, "content": "The token budget for the summariser prompt is 2,000 tokens", "project": "agent", "tags": "llm", "category": "decision", "status": "current"}
+{"id": 61, "content": "Cache keys include the user's locale so translated pages are not mixed", "project": "web", "tags": "cache", "category": "gotcha", "status": "current"}
+{"id": 62, "content": "Turning a feature flag off in the admin is the rollback for flagged features; no deploy needed", "project": "web", "tags": "flags,rollback", "category": "pattern", "status": "current"}
+{"id": 63, "content": "Node 18 images are no longer built; the base image is node:22-slim", "project": "infra", "tags": "build", "category": "decision", "status": "current"}
+{"id": 64, "content": "Staging is reset every Sunday from a production snapshot with personal data removed", "project": "infra", "tags": "staging", "category": "pattern", "status": "current"}
+{"id": 65, "content": "Migrations must stay backward compatible for one release so a rollback keeps working", "project": "api", "tags": "db,deploy,rollback", "category": "decision", "status": "current"}
+{"id": 66, "content": "Backups run nightly at 01:00 UTC and are kept for 7 days", "project": "infra", "tags": "backup", "category": "pattern", "status": "superseded"}

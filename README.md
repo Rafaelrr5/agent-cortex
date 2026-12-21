@@ -53,6 +53,16 @@ second signal made the system worse. Lexical now enters only above a 0.85 floor,
 as a tiebreak for exact identifiers like `createServiceRoleClient`, at weight
 0.15.
 
+Without embeddings, facts are ranked by the share of the query they cover,
+weighted by word rarity. Project, tags, plurals and the words inside identifiers
+all match.
+
+`python tests/eval_search.py` runs the labelled benchmark (add `--model` for
+semantic search). Check a ranking change on your own facts too: one that won
+there lost on a real store and was dropped.
+[`skills/cortex-memory`](skills/cortex-memory) has the search and save rules for
+agents.
+
 **Facts are superseded, never edited.** A wrong fact that was silently rewritten
 cannot be audited, and it returns through the next sync. `supersede` keeps the
 old row, marks it, and points it at the replacement.
@@ -68,7 +78,7 @@ so. It never crashes for a missing optional dependency.
 
 ---
 
-## `skills/` — 45 procedures
+## `skills/` — 46 procedures
 
 Markdown documents, readable by a human and loadable by any agent that supports
 skill files. They encode the checks, not the happy path.

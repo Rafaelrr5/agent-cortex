@@ -1,0 +1,196 @@
+{"query": "createServiceRoleClient", "kind": "exact", "relevant": [5], "split": "dev", "style": "question"}
+{"query": "service role client RLS", "kind": "exact", "relevant": [5], "split": "dev", "style": "keywords"}
+{"query": "createServiceRoleClient server bypass row level security api", "kind": "exact", "relevant": [5], "split": "dev", "style": "dump"}
+{"query": "STAGING_TOKEN", "kind": "exact", "relevant": [2], "split": "test", "style": "question"}
+{"query": "STAGING_TOKEN release.sh", "kind": "exact", "relevant": [2], "split": "test", "style": "keywords"}
+{"query": "release.sh STAGING_TOKEN exported deploy api token staging erro", "kind": "exact", "relevant": [2], "split": "test", "style": "dump"}
+{"query": "PgBouncer 6543", "kind": "exact", "relevant": [10], "split": "dev", "style": "question"}
+{"query": "PgBouncer pool port", "kind": "exact", "relevant": [10], "split": "dev", "style": "keywords"}
+{"query": "PgBouncer 6543 connection pooling port database api migrations 5432", "kind": "exact", "relevant": [10], "split": "dev", "style": "dump"}
+{"query": "--no-webstorage", "kind": "exact", "relevant": [22], "split": "test", "style": "question"}
+{"query": "vitest webstorage node 25", "kind": "exact", "relevant": [22], "split": "test", "style": "keywords"}
+{"query": "vitest --no-webstorage node 25 jsdom localStorage testes web", "kind": "exact", "relevant": [22], "split": "test", "style": "dump"}
+{"query": "docker builder prune", "kind": "exact", "relevant": [35], "split": "dev", "style": "question"}
+{"query": "docker cache prune disk", "kind": "exact", "relevant": [35], "split": "dev", "style": "keywords"}
+{"query": "docker builder prune disk alert 85% cache infra limpeza", "kind": "exact", "relevant": [35], "split": "dev", "style": "dump"}
+{"query": "journalctl", "kind": "exact", "relevant": [39], "split": "test", "style": "question"}
+{"query": "journalctl cron logs", "kind": "exact", "relevant": [39], "split": "test", "style": "keywords"}
+{"query": "journalctl --user cron logs journald unit infra jobs", "kind": "exact", "relevant": [39], "split": "test", "style": "dump"}
+{"query": "event_id", "kind": "exact", "relevant": [42], "split": "dev", "style": "question"}
+{"query": "event_id dedup ETL", "kind": "exact", "relevant": [42], "split": "dev", "style": "keywords"}
+{"query": "event_id duplicate events ETL warehouse loading data pipeline", "kind": "exact", "relevant": [42], "split": "dev", "style": "dump"}
+{"query": "myapp://", "kind": "exact", "relevant": [28], "split": "test", "style": "question"}
+{"query": "deep link scheme adb", "kind": "exact", "relevant": [28], "split": "test", "style": "keywords"}
+{"query": "myapp:// deep links scheme adb shell am start mobile teste", "kind": "exact", "relevant": [28], "split": "test", "style": "dump"}
+{"query": "zod", "kind": "exact", "relevant": [21], "split": "dev", "style": "question"}
+{"query": "zod validation forms", "kind": "exact", "relevant": [21], "split": "dev", "style": "keywords"}
+{"query": "zod validation forms client server schema web", "kind": "exact", "relevant": [21], "split": "dev", "style": "dump"}
+{"query": "node:22-slim", "kind": "exact", "relevant": [63], "split": "test", "style": "question"}
+{"query": "node 22 base image", "kind": "exact", "relevant": [63], "split": "test", "style": "keywords"}
+{"query": "node:22-slim base image Node 18 docker infra build", "kind": "exact", "relevant": [63], "split": "test", "style": "dump"}
+{"query": "certbot", "kind": "exact", "relevant": [36], "split": "dev", "style": "question"}
+{"query": "certbot TLS renew", "kind": "exact", "relevant": [36], "split": "dev", "style": "keywords"}
+{"query": "certbot TLS certificates renew timer weekly infra https", "kind": "exact", "relevant": [36], "split": "dev", "style": "dump"}
+{"query": "CHANGELOG.md", "kind": "exact", "relevant": [57], "split": "test", "style": "question"}
+{"query": "changelog release notes", "kind": "exact", "relevant": [57], "split": "test", "style": "keywords"}
+{"query": "CHANGELOG.md release notes version tag api docs", "kind": "exact", "relevant": [57], "split": "test", "style": "dump"}
+{"query": "how do I ship a new version to production", "kind": "paraphrase", "relevant": [1, 32], "split": "dev", "style": "question"}
+{"query": "deploy production api", "kind": "paraphrase", "relevant": [1, 32], "split": "dev", "style": "keywords"}
+{"query": "deploy production api release script VMs load balancer ship", "kind": "paraphrase", "relevant": [1, 32], "split": "dev", "style": "dump"}
+{"query": "the deploy script fails right away with exit 3", "kind": "paraphrase", "relevant": [2], "split": "test", "style": "question"}
+{"query": "release script exit 3", "kind": "paraphrase", "relevant": [2], "split": "test", "style": "keywords"}
+{"query": "deploy script exit code 3 fails immediately release.sh api erro", "kind": "paraphrase", "relevant": [2], "split": "test", "style": "dump"}
+{"query": "how do we undo a bad release", "kind": "paraphrase", "relevant": [3, 65], "split": "dev", "style": "question"}
+{"query": "rollback bad release", "kind": "paraphrase", "relevant": [3, 65], "split": "dev", "style": "keywords"}
+{"query": "rollback bad release undo deploy image tag database migrations", "kind": "paraphrase", "relevant": [3, 65], "split": "dev", "style": "dump"}
+{"query": "which key lets me skip RLS on the backend", "kind": "paraphrase", "relevant": [5], "split": "test", "style": "question"}
+{"query": "bypass RLS key backend", "kind": "paraphrase", "relevant": [5], "split": "test", "style": "keywords"}
+{"query": "RLS bypass backend key service role supabase api server", "kind": "paraphrase", "relevant": [5], "split": "test", "style": "dump"}
+{"query": "how long does a user stay logged in", "kind": "paraphrase", "relevant": [6], "split": "dev", "style": "question"}
+{"query": "session duration login", "kind": "paraphrase", "relevant": [6], "split": "dev", "style": "keywords"}
+{"query": "session cookie duration logged in expire days api auth", "kind": "paraphrase", "relevant": [6], "split": "dev", "style": "dump"}
+{"query": "too many failed sign-in attempts", "kind": "paraphrase", "relevant": [7], "split": "test", "style": "question"}
+{"query": "login rate limit attempts", "kind": "paraphrase", "relevant": [7], "split": "test", "style": "keywords"}
+{"query": "login rate limit failed attempts sign-in IP middleware auth", "kind": "paraphrase", "relevant": [7], "split": "test", "style": "dump"}
+{"query": "the forgot-password email link stopped working", "kind": "paraphrase", "relevant": [8], "split": "dev", "style": "question"}
+{"query": "password reset link expired", "kind": "paraphrase", "relevant": [8], "split": "dev", "style": "keywords"}
+{"query": "password reset link expired email forgot once api auth", "kind": "paraphrase", "relevant": [8], "split": "dev", "style": "dump"}
+{"query": "slow query on orders without a date range", "kind": "paraphrase", "relevant": [9], "split": "test", "style": "question"}
+{"query": "orders query slow date", "kind": "paraphrase", "relevant": [9], "split": "test", "style": "keywords"}
+{"query": "orders table slow query date filter partition month db", "kind": "paraphrase", "relevant": [9], "split": "test", "style": "dump"}
+{"query": "payment provider sends the same notification twice", "kind": "paraphrase", "relevant": [13], "split": "dev", "style": "question"}
+{"query": "stripe duplicate webhook", "kind": "paraphrase", "relevant": [13], "split": "dev", "style": "keywords"}
+{"query": "stripe webhook duplicate event retry idempotent payments api", "kind": "paraphrase", "relevant": [13], "split": "dev", "style": "dump"}
+{"query": "webhook signature verification keeps failing", "kind": "paraphrase", "relevant": [14], "split": "test", "style": "question"}
+{"query": "webhook signature raw body", "kind": "paraphrase", "relevant": [14], "split": "test", "style": "keywords"}
+{"query": "stripe webhook signature verification failing raw body parser", "kind": "paraphrase", "relevant": [14], "split": "test", "style": "dump"}
+{"query": "should money amounts be floats", "kind": "paraphrase", "relevant": [15], "split": "dev", "style": "question"}
+{"query": "money float cents", "kind": "paraphrase", "relevant": [15], "split": "dev", "style": "keywords"}
+{"query": "money prices float integer cents payments api decision", "kind": "paraphrase", "relevant": [15], "split": "dev", "style": "dump"}
+{"query": "where do colours for components come from", "kind": "paraphrase", "relevant": [16], "split": "test", "style": "question"}
+{"query": "component colours theme", "kind": "paraphrase", "relevant": [16], "split": "test", "style": "keywords"}
+{"query": "component colours hex theme tokens theme.ts web ui", "kind": "paraphrase", "relevant": [16], "split": "test", "style": "dump"}
+{"query": "page jumps around while pictures load", "kind": "paraphrase", "relevant": [18], "split": "dev", "style": "question"}
+{"query": "layout shift images", "kind": "paraphrase", "relevant": [18], "split": "dev", "style": "keywords"}
+{"query": "images layout shift next/image width height web perf", "kind": "paraphrase", "relevant": [18], "split": "dev", "style": "dump"}
+{"query": "localStorage is undefined in unit tests", "kind": "paraphrase", "relevant": [22], "split": "test", "style": "question"}
+{"query": "localStorage undefined tests", "kind": "paraphrase", "relevant": [22], "split": "test", "style": "keywords"}
+{"query": "localStorage undefined unit tests jsdom vitest node web", "kind": "paraphrase", "relevant": [22], "split": "test", "style": "dump"}
+{"query": "which Java version does the Android build need", "kind": "paraphrase", "relevant": [26], "split": "dev", "style": "question"}
+{"query": "android JDK version", "kind": "paraphrase", "relevant": [26], "split": "dev", "style": "keywords"}
+{"query": "android build JDK version gradle plugin mobile 17 21", "kind": "paraphrase", "relevant": [26], "split": "dev", "style": "dump"}
+{"query": "push notifications not arriving on iPhone", "kind": "paraphrase", "relevant": [27], "split": "test", "style": "question"}
+{"query": "iOS push APNs", "kind": "paraphrase", "relevant": [27], "split": "test", "style": "keywords"}
+{"query": "iOS push notifications iPhone APNs key certificate provider mobile", "kind": "paraphrase", "relevant": [27], "split": "test", "style": "dump"}
+{"query": "using the app without internet", "kind": "paraphrase", "relevant": [29], "split": "dev", "style": "question"}
+{"query": "offline mode sync", "kind": "paraphrase", "relevant": [29], "split": "dev", "style": "keywords"}
+{"query": "offline mode app no internet queue writes sqlite mobile sync", "kind": "paraphrase", "relevant": [29], "split": "dev", "style": "dump"}
+{"query": "can I ship a native change with an OTA update", "kind": "paraphrase", "relevant": [31], "split": "test", "style": "question"}
+{"query": "OTA native change", "kind": "paraphrase", "relevant": [31], "split": "test", "style": "keywords"}
+{"query": "OTA over-the-air update native module store release mobile", "kind": "paraphrase", "relevant": [31], "split": "test", "style": "dump"}
+{"query": "how long are database backups kept", "kind": "paraphrase", "relevant": [33], "split": "dev", "style": "question"}
+{"query": "backup retention days", "kind": "paraphrase", "relevant": [33], "split": "dev", "style": "keywords"}
+{"query": "backup retention days kept object storage infra nightly", "kind": "paraphrase", "relevant": [33], "split": "dev", "style": "dump"}
+{"query": "how long did the last restore take", "kind": "paraphrase", "relevant": [34], "split": "test", "style": "question"}
+{"query": "restore test duration", "kind": "paraphrase", "relevant": [34], "split": "test", "style": "keywords"}
+{"query": "restore test last time duration minutes GB backup infra", "kind": "paraphrase", "relevant": [34], "split": "test", "style": "dump"}
+{"query": "server running out of disk space", "kind": "paraphrase", "relevant": [35], "split": "dev", "style": "question"}
+{"query": "disk space full server", "kind": "paraphrase", "relevant": [35], "split": "dev", "style": "keywords"}
+{"query": "server disk space full alert docker cache infra cleanup", "kind": "paraphrase", "relevant": [35], "split": "dev", "style": "dump"}
+{"query": "where do API keys and passwords go", "kind": "paraphrase", "relevant": [38], "split": "test", "style": "question"}
+{"query": "secrets API keys where", "kind": "paraphrase", "relevant": [38], "split": "test", "style": "keywords"}
+{"query": "secrets API keys passwords vault env variables committed infra", "kind": "paraphrase", "relevant": [38], "split": "test", "style": "dump"}
+{"query": "times shown to users are off by a few hours", "kind": "paraphrase", "relevant": [40], "split": "dev", "style": "question"}
+{"query": "timezone user times wrong", "kind": "paraphrase", "relevant": [40], "split": "dev", "style": "keywords"}
+{"query": "timezone UTC user times wrong hours frontend infra", "kind": "paraphrase", "relevant": [40], "split": "dev", "style": "dump"}
+{"query": "the same event shows up twice in the warehouse", "kind": "paraphrase", "relevant": [42], "split": "test", "style": "question"}
+{"query": "duplicate events warehouse", "kind": "paraphrase", "relevant": [42], "split": "test", "style": "keywords"}
+{"query": "duplicate events warehouse twice ETL event_id data", "kind": "paraphrase", "relevant": [42], "split": "test", "style": "dump"}
+{"query": "how fresh are the dashboard numbers", "kind": "paraphrase", "relevant": [43], "split": "dev", "style": "question"}
+{"query": "dashboard refresh frequency", "kind": "paraphrase", "relevant": [43], "split": "dev", "style": "keywords"}
+{"query": "dashboard numbers refresh materialised views hourly data fresh", "kind": "paraphrase", "relevant": [43], "split": "dev", "style": "dump"}
+{"query": "is personal information protected in analytics data", "kind": "paraphrase", "relevant": [44, 25], "split": "test", "style": "question"}
+{"query": "personal data analytics", "kind": "paraphrase", "relevant": [44, 25], "split": "test", "style": "keywords"}
+{"query": "personal data analytics pseudonymised salted hash warehouse privacy", "kind": "paraphrase", "relevant": [44, 25], "split": "test", "style": "dump"}
+{"query": "the subagent said it worked, should I trust it", "kind": "paraphrase", "relevant": [46], "split": "dev", "style": "question"}
+{"query": "verify subagent claims", "kind": "paraphrase", "relevant": [46], "split": "dev", "style": "keywords"}
+{"query": "subagent claims verify real output reporting success agent", "kind": "paraphrase", "relevant": [46], "split": "dev", "style": "dump"}
+{"query": "the model returned nothing", "kind": "paraphrase", "relevant": [48], "split": "test", "style": "question"}
+{"query": "LLM empty response retry", "kind": "paraphrase", "relevant": [48], "split": "test", "style": "keywords"}
+{"query": "LLM empty response model returned nothing retry backoff agent", "kind": "paraphrase", "relevant": [48], "split": "test", "style": "dump"}
+{"query": "what vector size do we use for embeddings", "kind": "paraphrase", "relevant": [50], "split": "dev", "style": "question"}
+{"query": "embedding dimensions", "kind": "paraphrase", "relevant": [50], "split": "dev", "style": "keywords"}
+{"query": "embedding model vector size dimensions mpnet memory agent", "kind": "paraphrase", "relevant": [50], "split": "dev", "style": "dump"}
+{"query": "como desfazer um deploy que deu errado", "kind": "crosslingual", "relevant": [3, 65], "split": "test", "style": "question"}
+{"query": "desfazer deploy rollback", "kind": "crosslingual", "relevant": [3, 65], "split": "test", "style": "keywords"}
+{"query": "desfazer deploy errado rollback imagem anterior banco api", "kind": "crosslingual", "relevant": [3, 65], "split": "test", "style": "dump"}
+{"query": "quanto tempo dura a sessão do usuário", "kind": "crosslingual", "relevant": [6], "split": "dev", "style": "question"}
+{"query": "sessão usuário duração", "kind": "crosslingual", "relevant": [6], "split": "dev", "style": "keywords"}
+{"query": "quanto tempo dura sessão usuário cookie login expira api", "kind": "crosslingual", "relevant": [6], "split": "dev", "style": "dump"}
+{"query": "onde ficam as senhas e chaves de API", "kind": "crosslingual", "relevant": [38], "split": "test", "style": "question"}
+{"query": "senhas chaves API onde", "kind": "crosslingual", "relevant": [38], "split": "test", "style": "keywords"}
+{"query": "onde ficam senhas chaves API segredos vault variáveis infra", "kind": "crosslingual", "relevant": [38], "split": "test", "style": "dump"}
+{"query": "when is the monthly report due", "kind": "crosslingual", "relevant": [52], "split": "dev", "style": "question"}
+{"query": "monthly report deadline", "kind": "crosslingual", "relevant": [52], "split": "dev", "style": "keywords"}
+{"query": "monthly report deadline coordination day 5 school relatorio", "kind": "crosslingual", "relevant": [52], "split": "dev", "style": "dump"}
+{"query": "what time do the robotics classes start", "kind": "crosslingual", "relevant": [53], "split": "test", "style": "question"}
+{"query": "robotics classes time", "kind": "crosslingual", "relevant": [53], "split": "test", "style": "keywords"}
+{"query": "robotics classes start time Lego Tuesday school aulas", "kind": "crosslingual", "relevant": [53], "split": "test", "style": "dump"}
+{"query": "how do I change the wifi password", "kind": "crosslingual", "relevant": [56], "split": "dev", "style": "question"}
+{"query": "wifi password change", "kind": "crosslingual", "relevant": [56], "split": "dev", "style": "keywords"}
+{"query": "wifi password change router admin 192.168 personal rede", "kind": "crosslingual", "relevant": [56], "split": "dev", "style": "dump"}
+{"query": "prazo para emitir nota fiscal", "kind": "crosslingual", "relevant": [54], "split": "test", "style": "question"}
+{"query": "nota fiscal prazo", "kind": "crosslingual", "relevant": [54], "split": "test", "style": "keywords"}
+{"query": "nota fiscal prazo emitir prefeitura último dia útil mês finance", "kind": "crosslingual", "relevant": [54], "split": "test", "style": "dump"}
+{"query": "backup das fotos", "kind": "crosslingual", "relevant": [55], "split": "dev", "style": "question"}
+{"query": "backup fotos celular", "kind": "crosslingual", "relevant": [55], "split": "dev", "style": "keywords"}
+{"query": "backup fotos celular Google Drive noite personal", "kind": "crosslingual", "relevant": [55], "split": "dev", "style": "dump"}
+{"query": "everything about deploying the api", "kind": "multi", "relevant": [1, 2, 3, 4, 65], "split": "test", "style": "question"}
+{"query": "api deploy", "kind": "multi", "relevant": [1, 2, 3, 4, 65], "split": "test", "style": "keywords"}
+{"query": "api deploy release script token rollback migrations everything", "kind": "multi", "relevant": [1, 2, 3, 4, 65], "split": "test", "style": "dump"}
+{"query": "how is authentication set up", "kind": "multi", "relevant": [5, 6, 7, 8], "split": "dev", "style": "question"}
+{"query": "auth setup", "kind": "multi", "relevant": [5, 6, 7, 8], "split": "dev", "style": "keywords"}
+{"query": "authentication setup login session cookies rate limit password reset service role", "kind": "multi", "relevant": [5, 6, 7, 8], "split": "dev", "style": "dump"}
+{"query": "what do I need to know about server backups", "kind": "multi", "relevant": [33, 34], "split": "test", "style": "question"}
+{"query": "server backups", "kind": "multi", "relevant": [33, 34], "split": "test", "style": "keywords"}
+{"query": "server backups restore nightly retention infra everything need to know", "kind": "multi", "relevant": [33, 34], "split": "test", "style": "dump"}
+{"query": "Stripe webhooks", "kind": "multi", "relevant": [13, 14], "split": "dev", "style": "question"}
+{"query": "stripe webhooks", "kind": "multi", "relevant": [13, 14], "split": "dev", "style": "keywords"}
+{"query": "Stripe webhooks payments signature idempotent retries api", "kind": "multi", "relevant": [13, 14], "split": "dev", "style": "dump"}
+{"query": "rollback", "kind": "multi", "relevant": [3, 65, 62], "split": "test", "style": "question"}
+{"query": "rollback", "kind": "multi", "relevant": [3, 65, 62], "split": "test", "style": "keywords"}
+{"query": "rollback deploy feature flag migrations backward compatible undo", "kind": "multi", "relevant": [3, 65, 62], "split": "test", "style": "dump"}
+{"query": "mobile release process", "kind": "multi", "relevant": [30, 31], "split": "dev", "style": "question"}
+{"query": "mobile release", "kind": "multi", "relevant": [30, 31], "split": "dev", "style": "keywords"}
+{"query": "mobile release process app store screenshots OTA updates native", "kind": "multi", "relevant": [30, 31], "split": "dev", "style": "dump"}
+{"query": "data privacy rules", "kind": "multi", "relevant": [44, 25, 45], "split": "test", "style": "question"}
+{"query": "privacy data rules", "kind": "multi", "relevant": [44, 25, 45], "split": "test", "style": "keywords"}
+{"query": "data privacy rules personal data analytics cookie retention warehouse", "kind": "multi", "relevant": [44, 25, 45], "split": "test", "style": "dump"}
+{"query": "caching on the website", "kind": "multi", "relevant": [19, 20, 61], "split": "dev", "style": "question"}
+{"query": "website cache", "kind": "multi", "relevant": [19, 20, 61], "split": "dev", "style": "keywords"}
+{"query": "website caching CDN cache warm boot locale keys web", "kind": "multi", "relevant": [19, 20, 61], "split": "dev", "style": "dump"}
+{"query": "rules for working with subagents", "kind": "multi", "relevant": [46, 49], "split": "test", "style": "question"}
+{"query": "subagents rules", "kind": "multi", "relevant": [46, 49], "split": "test", "style": "keywords"}
+{"query": "subagents rules prompts verify claims delegation agent", "kind": "multi", "relevant": [46, 49], "split": "test", "style": "dump"}
+{"query": "how the memory store works", "kind": "multi", "relevant": [50, 51], "split": "dev", "style": "question"}
+{"query": "memory store", "kind": "multi", "relevant": [50, 51], "split": "dev", "style": "keywords"}
+{"query": "memory store facts.jsonl embeddings sqlite index source of truth", "kind": "multi", "relevant": [50, 51], "split": "dev", "style": "dump"}
+{"query": "when do backups run", "kind": "paraphrase", "relevant": [33], "split": "test", "style": "question"}
+{"query": "backup schedule time", "kind": "paraphrase", "relevant": [33], "split": "test", "style": "keywords"}
+{"query": "backups schedule time nightly UTC when run infra", "kind": "paraphrase", "relevant": [33], "split": "test", "style": "dump"}
+{"query": "rename this variable to camelCase across the file", "kind": "none", "relevant": [], "split": "dev", "style": "prompt"}
+{"query": "explain what this stack trace means", "kind": "none", "relevant": [], "split": "test", "style": "prompt"}
+{"query": "write unit tests for the parser module", "kind": "none", "relevant": [], "split": "dev", "style": "prompt"}
+{"query": "olá, tudo bem? me ajuda com uma coisa rápida", "kind": "none", "relevant": [], "split": "test", "style": "prompt"}
+{"query": "summarise the changes in this pull request", "kind": "none", "relevant": [], "split": "dev", "style": "prompt"}
+{"query": "make the header sticky on scroll", "kind": "none", "relevant": [], "split": "test", "style": "prompt"}
+{"query": "what is the time complexity of quicksort", "kind": "none", "relevant": [], "split": "dev", "style": "prompt"}
+{"query": "translate this paragraph to Spanish", "kind": "none", "relevant": [], "split": "test", "style": "prompt"}
+{"query": "refatora essa função pra ficar mais legível", "kind": "none", "relevant": [], "split": "dev", "style": "prompt"}
+{"query": "add a dark border around the profile card", "kind": "none", "relevant": [], "split": "test", "style": "prompt"}
+{"query": "why is this regex not matching email addresses", "kind": "none", "relevant": [], "split": "dev", "style": "prompt"}
+{"query": "bump the version number and write a commit message", "kind": "none", "relevant": [], "split": "test", "style": "prompt"}
+{"query": "continue", "kind": "none", "relevant": [], "split": "dev", "style": "prompt"}
+{"query": "ok, do it", "kind": "none", "relevant": [], "split": "test", "style": "prompt"}
+{"query": "convert this CSV to JSON", "kind": "none", "relevant": [], "split": "dev", "style": "prompt"}
+{"query": "the button is misaligned on mobile Safari", "kind": "none", "relevant": [], "split": "test", "style": "prompt"}

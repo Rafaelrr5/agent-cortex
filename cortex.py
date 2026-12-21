@@ -28,7 +28,8 @@ RANKING - decided by measurement, not intuition (recall@5 on a 40-query set):
   naive RRF fusion           exact-token 100%   paraphrase  14%   WORSE
 Embeddings lead. Lexical enters only as a tiebreak for exact identifiers
 (`createServiceRoleClient`), at low weight, because FTS5 is wrong with
-confidence and drags a naive fusion below either input alone.
+confidence and drags a naive fusion below either input alone. Compare versions
+with tests/eval_search.py, then on your own facts: the two can disagree.
 
 USAGE
   python cortex.py add "fact" --category pattern --project api --tags a,b
@@ -118,27 +119,39 @@ CREATE TABLE IF NOT EXISTS facts (
     superseded_by  TEXT DEFAULT '',
     used_count     INTEGER DEFAULT 0,
     created_at     TEXT NOT NULL,
-    updated_at     TEXT NOT NULL
+    updated_at     TEXT NOT NULL,
+    terms          TEXT DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_status ON facts(status);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS embeddings (
     content_hash TEXT PRIMARY KEY,
     model        TEXT NOT NULL,
     vec          BLOB NOT NULL
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS facts_fts USING fts5(
-    content, content='facts', content_rowid='rowid'
+    content, project, tags, terms, content='facts', content_rowid='rowid'
 );
 """
+FTS_COLUMNS = 4  # an index built by an older version has fewer: rebuild it
 
 
 @contextmanager
 def _db():
     CORTEX_HOME.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(DB_PATH))
+    # Embedding inside a write transaction can take seconds; wait, don't fail.
+    conn = sqlite3.connect(str(DB_PATH), timeout=60)
     conn.row_factory = sqlite3.Row
     try:
         conn.executescript(SCHEMA)
+        if "terms" not in {r[1] for r in conn.execute("PRAGMA table_info(facts)")}:
+            conn.execute("ALTER TABLE facts ADD COLUMN terms TEXT DEFAULT ''")
+        if len(conn.execute("PRAGMA table_info(facts_fts)").fetchall()) != FTS_COLUMNS:
+            # The index predates project/tags search. It is derived data, so
+            # drop and refill it from the facts table instead of failing.
+            conn.execute("DROP TABLE facts_fts")
+            conn.executescript(SCHEMA)
+            conn.execute("INSERT INTO facts_fts(facts_fts) VALUES ('rebuild')")
         yield conn
         conn.commit()
     finally:
@@ -245,7 +258,7 @@ def _sync_embeddings(conn: sqlite3.Connection, verbose: bool = False) -> int:
 def _read_jsonl() -> list[dict]:
     if not FACTS_JSONL.exists():
         return []
-    out, seen = [], set()
+    out, seen = [], {}
     for line in FACTS_JSONL.read_text(encoding="utf-8").splitlines():
         line = line.strip()
         if not line:
@@ -258,15 +271,34 @@ def _read_jsonl() -> list[dict]:
         if not content:
             continue
         # Dedup by CONTENT, not by line: `merge=union` on a git merge legitimately
-        # produces the same fact twice, once per branch.
+        # produces the same fact twice, once per branch. The first line keeps
+        # its position; the state comes from _newer().
         h = _hash(content)
-        if h in seen:
-            continue
-        seen.add(h)
         rec["content"] = content
         rec["content_hash"] = h
+        if h in seen:
+            seen[h].update(_newer(seen[h], rec))
+            continue
+        seen[h] = rec
         out.append(rec)
     return out
+
+
+def _newer(a: dict, b: dict) -> dict:
+    """Which of two copies of one fact wins after a merge.
+
+    A supersession is never undone by a stale copy: union merge can place the
+    old "current" line above the "superseded" one, and first-line-wins would
+    resurrect the wrong fact. Otherwise the later update wins. Usage counts
+    only grow.
+    """
+    a_old, b_old = a.get("status") == "superseded", b.get("status") == "superseded"
+    if a_old != b_old:
+        win = a if a_old else b
+    else:
+        win = b if b.get("updated_at", "") > a.get("updated_at", "") else a
+    used = max(int(a.get("used_count", 0) or 0), int(b.get("used_count", 0) or 0))
+    return dict(win, used_count=used) if "used_count" in a or "used_count" in b else dict(win)
 
 
 def _write_jsonl(records: list[dict]) -> None:
@@ -320,6 +352,18 @@ def _rec_from_row(row: sqlite3.Row) -> dict:
     }
 
 
+def _split_identifiers(text: str) -> str:
+    """Words hidden inside identifiers, so "service role" finds createServiceRoleClient.
+
+    FTS5 keeps createServiceRoleClient and STAGING_TOKEN as single tokens; an
+    agent that remembers the idea but not the exact name searches the parts.
+    """
+    parts = []
+    for ident in re.findall(r"\w*(?:[a-z][A-Z]|_)\w*", text):
+        parts += re.findall(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+", ident)
+    return " ".join(parts)
+
+
 def _upsert(conn: sqlite3.Connection, rec: dict) -> None:
     content = rec["content"].strip()
     h = _hash(content)
@@ -327,15 +371,15 @@ def _upsert(conn: sqlite3.Connection, rec: dict) -> None:
     conn.execute(
         """INSERT INTO facts (content_hash, content, category, project, tags, device,
                               trust_score, status, superseded_by, used_count,
-                              created_at, updated_at)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                              created_at, updated_at, terms)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(content_hash) DO UPDATE SET
                category=excluded.category, project=excluded.project,
                tags=excluded.tags, device=excluded.device,
                trust_score=excluded.trust_score, status=excluded.status,
                superseded_by=excluded.superseded_by,
                used_count=MAX(facts.used_count, excluded.used_count),
-               updated_at=excluded.updated_at""",
+               updated_at=excluded.updated_at, terms=excluded.terms""",
         (
             h,
             content,
@@ -348,23 +392,87 @@ def _upsert(conn: sqlite3.Connection, rec: dict) -> None:
             rec.get("superseded_by", ""),
             int(rec.get("used_count", 0)),
             rec.get("created_at", now),
-            now,
+            rec.get("updated_at", now),
+            _split_identifiers(content),
         ),
     )
     rowid = conn.execute(
         "SELECT rowid FROM facts WHERE content_hash = ?", (h,)
     ).fetchone()["rowid"]
-    conn.execute("INSERT OR REPLACE INTO facts_fts(rowid, content) VALUES (?,?)",
-                 (rowid, content))
+    conn.execute("INSERT OR REPLACE INTO facts_fts(rowid, content, project, tags, terms) "
+                 "VALUES (?,?,?,?,?)",
+                 (rowid, content, rec.get("project", ""), rec.get("tags", ""),
+                  _split_identifiers(content)))
+
+
+def _jsonl_signature() -> str:
+    try:
+        st = FACTS_JSONL.stat()
+    except FileNotFoundError:
+        return "missing"
+    return f"{st.st_size}:{st.st_mtime_ns}"
+
+
+def _reload(conn: sqlite3.Connection, usage: dict | None = None) -> int:
+    """Make the facts and the text index mirror facts.jsonl exactly.
+
+    Embeddings stay (they are keyed by content hash), so this is cheap. Usage
+    counts live only in the DB until `export`, so they are carried over.
+    """
+    if usage is None:
+        usage = dict(conn.execute("SELECT content_hash, used_count FROM facts"))
+    signature = _jsonl_signature()  # before reading: a write in between must look stale
+    records = _read_jsonl()
+    conn.execute("DELETE FROM facts")
+    conn.execute("INSERT INTO facts_fts(facts_fts) VALUES ('delete-all')")
+    for rec in records:
+        _upsert(conn, rec)
+    conn.executemany(
+        "UPDATE facts SET used_count = MAX(used_count, ?) WHERE content_hash = ?",
+        [(n, h) for h, n in usage.items() if n])
+    conn.execute("DELETE FROM embeddings WHERE content_hash NOT IN "
+                 "(SELECT content_hash FROM facts)")
+    conn.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('jsonl', ?)",
+                 (signature,))
+    return len(records)
+
+
+def _refresh(conn: sqlite3.Connection) -> None:
+    """Pick up edits made to facts.jsonl outside this tool (git pull, curation).
+
+    A missing file is not an edit: the DB may then be the only copy left, and
+    `export` can still write it back.
+    """
+    if not FACTS_JSONL.exists():
+        return
+    row = conn.execute("SELECT value FROM meta WHERE key = 'jsonl'").fetchone()
+    if row is None or row[0] != _jsonl_signature():
+        _reload(conn)
+
+
+def _resolve(records: list[dict], prefix: str):
+    """The one record whose hash starts with `prefix`, or an error message."""
+    prefix = prefix.strip().lower()
+    if len(prefix) < 6 or not re.fullmatch(r"[0-9a-f]+", prefix):
+        return None, f"need at least 6 hex characters of a hash, got {prefix!r}"
+    found = [r for r in records if r["content_hash"].startswith(prefix)]
+    if len(found) != 1:
+        return None, f"{len(found)} facts start with {prefix}"
+    return found[0], ""
 
 
 # ---------------------------------------------------------------- ranking ---
-def _lexical_scores(conn: sqlite3.Connection, query: str, hashes: list[str]) -> dict:
-    """FTS5 bm25, normalised to 0..1. Only used above LEX_FLOOR."""
+def _bm25_scores(conn: sqlite3.Connection, query: str) -> dict:
+    """FTS5 bm25 over the content, normalised to 0..1. Semantic mode only.
+
+    Used above LEX_FLOOR as a bonus for the best token match. _lexical_scores
+    looked better here on tests/eval but worse on a real 1,100-fact store: in
+    blind pairs over real agent queries it won 13 and lost 25.
+    """
     terms = [t for t in re.findall(r"[\w.]{3,}", query) if t]
     if not terms:
         return {}
-    match = " OR ".join(f'"{t}"' for t in terms)
+    match = "content : (" + " OR ".join(f'"{t}"' for t in terms) + ")"
     try:
         rows = conn.execute(
             "SELECT f.content_hash AS h, bm25(facts_fts) AS s "
@@ -383,13 +491,48 @@ def _lexical_scores(conn: sqlite3.Connection, query: str, hashes: list[str]) -> 
     return {h: (s - lo) / (hi - lo) for h, s in scores.items()}
 
 
+def _lexical_scores(conn: sqlite3.Connection, query: str) -> dict:
+    """Share of the query each current fact covers, 0..1, weighted by rarity.
+
+    Ranks alone when there is no embedding backend.
+
+    Every query word is looked up on its own (content, project, tags and the
+    words inside identifiers) and weighted by its inverse document frequency, so
+    a fact that holds the rare identifier scores high and one that only shares
+    "the" or "release" scores near 0. Words of 5+ letters match on their stem
+    (all but the last two letters, at least 4) so "backups" finds "backup".
+    """
+    words = list(dict.fromkeys(w.lower() for w in re.findall(r"[\w.]{2,}", query)))
+    if not words:
+        return {}
+    n = conn.execute("SELECT COUNT(*) FROM facts WHERE status = 'current'").fetchone()[0]
+    weight, matched = {}, {}
+    for w in words:
+        if w.isalpha() and len(w) >= 5:
+            pattern = f'"{w[:max(4, len(w) - 2)]}"*'
+        elif w.isalpha() and len(w) == 4:
+            pattern = f'"{w}"*'
+        else:
+            pattern = f'"{w}"'  # identifiers, numbers, dotted names: exact
+        try:
+            hits = [r[0] for r in conn.execute(
+                "SELECT f.content_hash FROM facts_fts JOIN facts f ON f.rowid = facts_fts.rowid "
+                "WHERE facts_fts MATCH ? AND f.status = 'current'", (pattern,))]
+        except sqlite3.OperationalError:
+            hits = []  # a word FTS5 cannot parse (e.g. only dots) matches nothing
+        weight[w] = math.log(1 + (n - len(hits) + 0.5) / (len(hits) + 0.5))
+        for h in hits:
+            matched.setdefault(h, set()).add(w)
+    total = sum(weight.values()) or 1.0
+    return {h: sum(weight[w] for w in ws) / total for h, ws in matched.items()}
+
+
 def _rank(conn, query: str, project: str | None, category: str | None):
     rows = conn.execute("SELECT * FROM facts WHERE status = 'current'").fetchall()
     if not rows:
         return [], "none"
 
     hashes = [r["content_hash"] for r in rows]
-    lex = _lexical_scores(conn, query, hashes)
 
     mode = "lexical"
     sem = {}
@@ -411,13 +554,15 @@ def _rank(conn, query: str, project: str | None, category: str | None):
                 if v is not None and v.shape[0] == q.shape[0]:
                     sem[h] = float(q @ v)
 
+    lex = (_bm25_scores if mode == "semantic" else _lexical_scores)(conn, query)
     dev = _device()
     scored = []
     for r in rows:
         h = r["content_hash"]
         lx = lex.get(h, 0.0)
         s = sem.get(h, lx if mode == "lexical" else 0.0)
-        s += W_LEXICAL * lx * (lx > LEX_FLOOR)
+        if mode == "semantic":
+            s += W_LEXICAL * lx * (lx > LEX_FLOOR)
         s += W_TRUST * float(r["trust_score"])
         # Device is a WEAK tiebreak and never a filter. Measured: at a 0.55
         # multiplier the right fact fell 54 positions. The cause is conceptual -
@@ -425,10 +570,11 @@ def _rank(conn, query: str, project: str | None, category: str | None):
         # Only absolute paths are genuinely machine-specific.
         if r["device"] not in ("both", "", dev):
             s -= DEVICE_PENALTY
+        # Soft filters. Divide negatives: a negative cosine times 0.5 would rise.
         if project and project.lower() not in (r["project"] or "").lower():
-            s *= 0.5
+            s = s * 0.5 if s >= 0 else s / 0.5
         if category and r["category"] != category:
-            s *= 0.4
+            s = s * 0.4 if s >= 0 else s / 0.4
         scored.append((s, r))
     scored.sort(key=lambda t: t[0], reverse=True)
     return scored, mode
@@ -512,37 +658,49 @@ def cmd_supersede(args) -> int:
     An agent that silently rewrites what it believed cannot be audited, and a
     wrong fact that was never marked wrong comes back through any sync.
     """
+    new_content = args.content.strip()
+    new_hash = _hash(new_content)
     with _facts_lock():
         records = _read_jsonl()
-        target = next(
-            (r for r in records if r["content_hash"].startswith(args.hash)), None
-        )
+        target, err = _resolve(records, args.hash)
         if target is None:
-            print(f"no fact starting with {args.hash}", file=sys.stderr)
+            print(err, file=sys.stderr)
             return 1
-        new_content = args.content.strip()
-        new_hash = _hash(new_content)
+        if target.get("status", "current") != "current":
+            # Superseding an old belief again would fork the history.
+            print(f"{_short(target['content_hash'])} is already superseded by "
+                  f"{_short(target.get('superseded_by', ''))}; supersede that one",
+                  file=sys.stderr)
+            return 1
+        if not new_content or new_hash == target["content_hash"]:
+            print("the new content must differ from the old one", file=sys.stderr)
+            return 1
         target["status"] = "superseded"
         target["superseded_by"] = new_hash
         target["updated_at"] = _now()
-        new_rec = {
-            "content": new_content,
-            "category": target.get("category", "general"),
-            "project": target.get("project", ""),
-            "tags": target.get("tags", ""),
-            "device": target.get("device", "both"),
-            "trust_score": float(target.get("trust_score", 0.5)),
-            "status": "current",
-            "superseded_by": "",
-            "used_count": 0,
-            "created_at": _now(),
-            "updated_at": _now(),
-        }
-        records.append(dict(new_rec, content_hash=new_hash))
+        existing = next((r for r in records if r["content_hash"] == new_hash), None)
+        if existing is not None:
+            # The correction is already a fact: point at it instead of adding a twin.
+            existing.update(status="current", superseded_by="", updated_at=_now())
+            new_rec = {k: v for k, v in existing.items() if k != "content_hash"}
+        else:
+            new_rec = {
+                "content": new_content,
+                "category": target.get("category", "general"),
+                "project": target.get("project", ""),
+                "tags": target.get("tags", ""),
+                "device": target.get("device", "both"),
+                "trust_score": float(target.get("trust_score", 0.5)),
+                "status": "current",
+                "superseded_by": "",
+                "used_count": 0,
+                "created_at": _now(),
+                "updated_at": _now(),
+            }
+            records.append(dict(new_rec, content_hash=new_hash))
         _write_jsonl([{k: v for k, v in r.items() if k != "content_hash"} for r in records])
     with _db() as conn:
-        _upsert(conn, target)
-        _upsert(conn, new_rec)
+        _refresh(conn)
         _sync_embeddings(conn)
     print(f"{_short(target['content_hash'])} superseded by {_short(new_hash)}")
     return 0
@@ -550,6 +708,7 @@ def cmd_supersede(args) -> int:
 
 def cmd_search(args) -> int:
     with _db() as conn:
+        _refresh(conn)
         _sync_embeddings(conn)
         scored, mode = _rank(conn, args.query, args.project, args.category)
         hits = scored[:args.n]
@@ -579,27 +738,19 @@ def cmd_search(args) -> int:
 
 def cmd_feedback(args) -> int:
     delta = 0.1 if args.good else -0.1
-    with _db() as conn:
-        row = conn.execute(
-            "SELECT * FROM facts WHERE content_hash LIKE ?", (args.hash + "%",)
-        ).fetchone()
-        if row is None:
-            print(f"no fact starting with {args.hash}", file=sys.stderr)
-            return 1
-        new_trust = max(0.0, min(1.0, float(row["trust_score"]) + delta))
-        conn.execute(
-            "UPDATE facts SET trust_score = ?, updated_at = ? WHERE content_hash = ?",
-            (new_trust, _now(), row["content_hash"]),
-        )
-        rec = dict(_rec_from_row(row), trust_score=new_trust)
     with _facts_lock():
         records = _read_jsonl()
-        for r in records:
-            if r["content_hash"] == row["content_hash"]:
-                r["trust_score"] = new_trust
-                r["updated_at"] = _now()
+        target, err = _resolve(records, args.hash)
+        if target is None:
+            print(err, file=sys.stderr)
+            return 1
+        new_trust = round(max(0.0, min(1.0, float(target.get("trust_score", 0.5)) + delta)), 2)
+        target["trust_score"] = new_trust
+        target["updated_at"] = _now()
         _write_jsonl([{k: v for k, v in r.items() if k != "content_hash"} for r in records])
-    print(f"{_short(row['content_hash'])} trust -> {new_trust:.2f}")
+    with _db() as conn:
+        _refresh(conn)
+    print(f"{_short(target['content_hash'])} trust -> {new_trust:.2f}")
     return 0
 
 
@@ -610,14 +761,22 @@ def cmd_rebuild(args) -> int:
     whole reason the truth lives in jsonl. A fact removed from the jsonl leaves
     the index too: nothing survives that the text does not hold.
     """
+    usage = {}
     if DB_PATH.exists():
+        if not FACTS_JSONL.exists():
+            print(f"{FACTS_JSONL} is missing and {DB_PATH} may be the only copy; "
+                  "run `export` first, or delete the database to start empty", file=sys.stderr)
+            return 1
+        try:
+            with _db() as conn:
+                usage = dict(conn.execute("SELECT content_hash, used_count FROM facts"))
+        except sqlite3.DatabaseError:
+            pass  # a corrupt DB is exactly what rebuild is for
         DB_PATH.unlink()
-    records = _read_jsonl()
     with _db() as conn:
-        for rec in records:
-            _upsert(conn, rec)
+        count = _reload(conn, usage)
         n = _sync_embeddings(conn, verbose=True)
-    print(f"rebuilt {len(records)} facts from {FACTS_JSONL} ({n} embedded)")
+    print(f"rebuilt {count} facts from {FACTS_JSONL} ({n} embedded)")
     return 0
 
 
@@ -648,6 +807,7 @@ def cmd_export(args) -> int:
 def cmd_stats(args) -> int:
     records = _read_jsonl()
     with _db() as conn:
+        _refresh(conn)
         db_n = conn.execute("SELECT COUNT(*) c FROM facts").fetchone()["c"]
         cur = conn.execute(
             "SELECT COUNT(*) c FROM facts WHERE status='current'"
