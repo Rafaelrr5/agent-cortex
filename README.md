@@ -74,8 +74,9 @@ search still works, at the old speed. It exits when `cortex.py` changes, so run 
 something that restarts it, such as a systemd user unit with `Restart=always`.
 
 When a fact holds the words you typed but the ranking missed it, search lists it apart,
-under the results. Embeddings miss rare names; on a private store that extra line beat
-the fifth result 17 to 7 in a blind comparison with one judge.
+under the results. Embeddings miss rare names. In the private version this was ported from,
+that extra line beat the fifth result 17 to 7 in a blind comparison with one judge; this
+port has unit tests but has not been measured on a large store.
 
 **Facts are superseded, never edited.** A wrong fact that was silently rewritten
 cannot be audited, and it returns through the next sync. `supersede` keeps the
