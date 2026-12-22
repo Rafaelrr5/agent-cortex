@@ -151,6 +151,26 @@ the old form. If the challenge returns, stop and hand it back with the exact nex
 click. Never type passwords or codes yourself; that step belongs to the user or
 a credential vault.
 
+## A debug browser that is already running
+
+- Open your own tab and close it when done: `Target.createTarget` with
+  `background: true`, `Target.attachToTarget` with `flatten: true`, read, then
+  `Target.closeTarget`. Never navigate a tab that was already there.
+- Read `location.href` after the page settles. Apps redirect deep links, so report the page
+  you reached, and confirm the account from the page before saying anything about its
+  settings.
+- Raw WebSocket calls worked where Playwright's `connect_over_cdp` hung, on a profile with
+  dozens of open targets.
+
+## Public prices and pages without a login
+
+Launch a throwaway `--user-data-dir` for this, never the user's profile. Marketplaces may
+serve the home page and redirect every list or product page of a fresh profile to a login
+wall, so test the URL and the page text after **each** navigation. If one list page, one
+product page and one search all redirect, stop and report it as blocked; more URL variants
+add nothing. Search-engine snippets are cached: label them "not live", never as the
+requested check.
+
 ## Read-only audits
 
 When the user says "read-only, change nothing": only navigation, tab switches,

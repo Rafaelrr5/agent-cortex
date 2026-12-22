@@ -4,7 +4,7 @@ description: "Free disk space without breaking running work: map first, delete o
 version: 1.0.0
 author: Rafael Rocha Ribeiro (github.com/Rafaelrr5)
 license: MIT
-platforms: [linux, macos]
+platforms: [linux, macos, windows]
 metadata:
   agent:
     tags: [disk, cleanup, cache, node_modules, uv, git, server]
@@ -103,18 +103,50 @@ this round.
   clone keeps its own local branches and stashes. `git -C <dir> log --branches --not
   --remotes --oneline` and `git -C <dir> stash list` must both print nothing;
   otherwise keep the directory and strip only its dependencies.
+- **"Nothing unpushed" proves nothing when the remote is a folder on the same disk.** Read
+  `git remote -v` before calling commits backed up.
 - **Idle is per checkout.** Measure the newest mtime of the project a dependency tree
   belongs to, not the tree itself.
 - **Long deletes outlive a foreground call.** Run the big `find`/`rm` loop as a
   background job that reports on exit, and the quick cache cleans alongside it.
 - **Don't fight an application's database from a cleanup.** A large SQLite file with
   almost no free pages gains nothing from `VACUUM`. Report it as its own issue.
+- **Never delete a whole `build/` in a project that tests into it.** Reports, screenshots,
+  logs and released jars can be the only copy. Delete by extension, and skip a tree with
+  recent files or a running process inside.
+- **`du` over millions of files can take most of an hour.** Send it to a file in the
+  background and read the partial output; size the suspect folder with its own
+  `--max-depth=1` run.
+- **Free space can fall while you clean.** Another session may be building. Run `df` right
+  before and after each delete, and name the process that is writing.
+- **"Clean up, but keep X" holds for every later pass.** List X as kept each time; when
+  space gets tight, ask again instead of reopening it.
 - **Keep models the user runs** (speech transcription, local LLMs) even when they sit
   in a cache directory. Ask before removing one.
 - **A cleanup that needs a person to start it will be late.** If alerts keep coming,
   schedule a guard that cleans tier A at a threshold and reports what it already did
   plus one concrete next step, not "decide what to delete". Prove it runs
   (`hermes-cron-jobs`).
+
+## Windows
+
+For a list of opportunities without deleting anything, follow
+[`references/windows-readonly-audit.md`](references/windows-readonly-audit.md).
+
+- **`hermes profile create X --clone-all` copies the whole Hermes home**, work folders
+  included, into `profiles/.<name>.staging-<pid>` and publishes it with a final rename. A
+  killed or retried run leaves a full copy behind. A staging folder whose process is gone
+  is never live data. `--clone` copies only the configuration.
+- **`shutil.rmtree` stops at git objects**, which are read-only. Pass
+  `onerror=lambda f, p, e: (os.chmod(p, stat.S_IWRITE), f(p))`.
+- **Before deleting an old runtime version, find who still points at it:** launchers
+  (`*.cmd`), the `home =` line in each `pyvenv.cfg`, configs and scripts. One hit means
+  keep it.
+- **Old Playwright browsers** in `%LOCALAPPDATA%\ms-playwright`: collect the revisions each
+  install's `browsers.json` still wants and delete only the others, after checking that no
+  process runs from that folder.
+- **Vendor caches in `ProgramData` need an elevated shell.** Do not work around the
+  refusal. Size the folder and hand the user one command to run.
 
 ## Archive, then delete
 

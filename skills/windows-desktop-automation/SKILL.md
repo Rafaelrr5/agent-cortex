@@ -96,6 +96,19 @@ Hidden-window and console-flash problems belong to a separate hidden-process dia
 - **Read idle seconds once, at the start** (`GetLastInputInfo` against `GetTickCount`).
   Locked with idle already past several minutes means the user is away, whatever was said
   earlier. Do the non-GUI preparation, check once more, then stop.
+- **Idle time does not see a gamepad.** Someone playing with a controller looks idle
+  for hours. Also check for a fullscreen foreground window or a game process, and repeat the
+  check before every step that shows something, not once at the start.
+- **Do not drive the browser window the user is in.** Open your own, keep its handle, and
+  use UI Automation: set the address bar's `ValuePattern`, read the page as text, `Invoke`
+  controls. That moves neither the mouse nor the idle clock. Close only your window and
+  list the others to show they are untouched.
+- **`msedge --new-window` with Edge closed restores the last session**, and your tab can land
+  among the user's old ones. Check whether Edge is running first, pick your window by its
+  URL rather than "the first new one", and close only your tab.
+- **Another agent session may already be driving the same task.** Look for its process and
+  for recently changed files in the task folder before the first click. If it is live, stop
+  and say so.
 - **Bound the wait and report BLOCKED with the reason** (peak idle seen, lock state)
   instead of looping past the window the user set. Leave prepared files in place so a
   retry starts at the step that needs the desktop.
@@ -104,6 +117,21 @@ Hidden-window and console-flash problems belong to a separate hidden-process dia
   all that remain. Poll the page's accessibility text read-only and watch the checkbox
   state as well as the page: a ticked reCAPTCHA expires after about two minutes. As soon
   as the box reads checked, press Continue yourself.
+
+### An app that draws its own interface
+
+Some apps expose no UI Automation tree. Drive them with DPI-aware clicks
+(`SetProcessDPIAware()` first, or clicks land off target) and look at a screenshot after
+every action. Expand one tree level per click, because rows shift. A drag needs about 30
+small moves; one jump does not register. If the goal is a setting, edit the app's config
+file instead, after it exits: many apps rewrite that file on close and drop your change.
+
+### A job that must survive for days
+
+Save the current power settings, then set standby and hibernate on AC to 0 with `powercfg`.
+Set the lid action too; it is hidden, so read it back with `powercfg /qh`. Run a keep-awake
+helper (`SetThreadExecutionState`) that exits at a deadline, relaunch it at login, and
+restore the saved settings when the job ends.
 
 ## Finding a flashing console
 

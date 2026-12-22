@@ -349,6 +349,12 @@ subagent_id=..., message=...)` with the new rule and where to record it, then
 tell the user it was passed on. Waiting for completion and re-dispatching builds
 the same work twice.
 
+A Hermes child that was cut off can be resumed with its own conversation:
+`delegate_task(action='continue', subagent_id=..., message=...)`. Check its worktree for
+uncommitted files first, tell it what is on disk and that its last write may not have
+landed. Ask for one commit per finished part in every long brief, because a cut-off
+loses whatever was not committed.
+
 Pass credentials to any child as a file path with "load it, never print or
 commit the values", never as literal values. The brief lands in transcripts and
 logs.
@@ -404,6 +410,7 @@ After completion:
 - [ ] The child's "gaps / not done" list read against the user's original complaint: a gap on the path the user reported is a blocker, not a footnote
 - [ ] Its branch rebased on the current main, then rebuilt and retested, because other sessions move main while the child works
 - [ ] Key numbers independently re-measured
+- [ ] Accuracy or refusal rates re-run on a few inputs the child never saw. A corpus it wrote itself only proves it agrees with itself
 - [ ] Timeline/batch coverage independently recomputed when the artifact spans segments
 - [ ] Boundary/key frames rendered and final container probed for media outputs
 - [ ] "Pre-existing failure" claims verified against the prior commit

@@ -55,6 +55,13 @@ metadata:
 7. **Final report:** done and verified, still running, skipped with the reason. Add a
    screenshot where a page changed.
 
+## Opening a single-user app to strangers
+
+This is a different job from auditing a live app: the code assumed one trusted operator.
+Measure the gap first, fix it in slices with tests, deploy invite-only, and open sign-up
+last. The blocker list and deploy checks are in
+[`references/single-user-to-public.md`](references/single-user-to-public.md).
+
 ## Rules
 
 - **List secrets by key name only.** Briefs tell subagents to print the names in env
@@ -62,6 +69,10 @@ metadata:
   values, and to redact known key prefixes before any output. A redaction filter that
   misses one file format leaks the key into the transcript. If that happens: rotate
   the key, scrub the logs that captured it, and say so in the report.
+- **Run the product's main action on the live site after every deploy:** create a temporary
+  account, do the one thing the app is for, download the result, delete the account.
+  Health and login checks pass on a server that cannot do its job, for example when the
+  service's PATH lacks a binary your shell has.
 - **Stale preview revisions still carry production secrets.** On platforms that keep
   old revisions reachable through tagged or preview URLs, each one runs old code with
   the current secrets. List them on every service during the audit, remove the tag,

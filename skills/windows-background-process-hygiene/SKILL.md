@@ -116,6 +116,13 @@ tick; a flash on every agent reply points at a per-response hook; a flash per fi
 at a watcher. Guessing the wrong source burns the whole session (this skill's origin session
 started on the cron scheduler and the answer was a Claude Code `Stop` hook).
 
+**Flashes shorter than the polling interval need an event hook.**
+`SetWinEventHook(EVENT_OBJECT_SHOW, ..., WINEVENT_OUTOFCONTEXT)` plus a message loop logs
+every top-level window as it becomes visible, with its owner PID. Look for the classes
+`ConsoleWindowClass`, `CASCADIA_HOSTING_WINDOW_CLASS` and `PseudoConsoleWindow`. Prove the
+hook with a 1x1 off-screen window of your own before trusting an empty log. A child
+`conhost.exe 0x4` is a hidden console, not a window.
+
 ## Hide an already-running offender without killing it
 
 Patching the script does **not** retro-fix watchers already sleeping in memory. They keep
@@ -150,6 +157,15 @@ notification, an upload).
 6. **Don't blame the scheduler by default.** Cron/gateway spawns in an agent runtime may
    already be windowless; verify the spawn chain before blaming the scheduler. Hand-written
    hooks and helper scripts are the usual offenders.
+7. **`Start-Process powershell -WindowStyle Hidden` can still open a window** when Windows
+   Terminal is the default console host. `wscript.exe //B //Nologo run_hidden.vbs <command>`,
+   with a script that calls `WShell.Run cmd, 0`, stayed hidden.
+8. **Sweep the siblings.** The same flag mistake usually sits in several launchers. Search
+   every hook and script folder for `DETACHED_PROCESS`, `0x00000008`, `-WindowStyle Hidden`
+   and `subprocess` calls without `creationflags`, and fix the repo copy of synced files too.
+9. **A helper started from an agent's terminal can die with it.** That shell may run inside a
+   Windows job object that kills its children on close. Start long-lived helpers through WMI
+   (`Win32_Process.Create`) or a one-shot scheduled task, and check the parent chain.
 
 ## Support files
 
