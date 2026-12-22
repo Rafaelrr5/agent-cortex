@@ -4,9 +4,9 @@ Long-term memory and working discipline for coding agents.
 
 An agent's context window is short-term memory. Everything it learned about your
 stack dies when the session ends, so you explain the same procedure again next
-week. This repo is the part that survives: a single-file memory store, 39
-working procedures, five scheduled-job examples, a WezTerm/Hermes terminal setup
-and a separately credited collection of skills by other authors.
+week. This repo is the part that survives: a single-file memory store, 46
+working procedures, five scheduled-job examples, four Hermes setups, a dashboard
+panel and a separately credited collection of skills by other authors.
 
 The original procedures are extracted from my daily setup with client-specific
 material removed. The runnable examples use isolated fixtures rather than live
@@ -27,6 +27,7 @@ python cortex.py search "my cron job does nothing and reports no error" -n 5
 python cortex.py search "release steps" --related 3  # then facts sharing project + tag
 python cortex.py supersede <hash> "the corrected version of that fact"
 python cortex.py stats
+python cortex.py serve                               # optional, see below
 ```
 
 Three decisions make it work, and all three were measured rather than assumed.
@@ -62,6 +63,19 @@ semantic search). Check a ranking change on your own facts too: one that won
 there lost on a real store and was dropped.
 [`skills/cortex-memory`](skills/cortex-memory) has the search and save rules for
 agents.
+
+**Semantic search is slow because of the model, not the search.** Every call is a new
+process that loads the model again. `python cortex.py serve` keeps it in memory, and
+`search` uses it on its own while it runs. On a busy 2-core Arm server with the 66-fact benchmark, five searches
+took 23 to 46 s without it and ten took 0.9 to 1.7 s with it. The service holds about
+1.5 GB of memory, listens on this machine only, and asks for a random token stored in
+`serve.json` (add that file to `.gitignore` if `CORTEX_HOME` is a git repo). Stop it and
+search still works, at the old speed. It exits when `cortex.py` changes, so run it under
+something that restarts it, such as a systemd user unit with `Restart=always`.
+
+When a fact holds the words you typed but the ranking missed it, search lists it apart,
+under the results. Embeddings miss rare names; on a private store that extra line beat
+the fifth result 17 to 7 in a blind comparison with one judge.
 
 **Facts are superseded, never edited.** A wrong fact that was silently rewritten
 cannot be audited, and it returns through the next sync. `supersede` keeps the
@@ -110,25 +124,25 @@ skill files. They encode the checks, not the happy path.
 | [`domain-dns-cutover`](skills/domain-dns-cutover) | Move a domain to new hosting and verify at the authoritative nameserver, not at your resolver's cache. |
 | [`custom-domain-email`](skills/custom-domain-email) | Own-domain email: SPF, DKIM, DMARC, and diagnosing why mail lands in spam. |
 | [`supabase-auth-debugging`](skills/supabase-auth-debugging) | Login, OAuth and email-link failures, diagnosed by symptom rather than by guesswork. |
-| [`production-readiness-audit`](skills/production-readiness-audit) | Is a live app ready? Secrets listed by name only, old preview revisions that still hold production keys, a backup that counts only after a restore drill, and the test gate inside the build every deployer uses. |
-| [`disk-space-reclaim`](skills/disk-space-reclaim) | A disk filling up: map what must not break first (running processes, services, paths scheduled jobs use), then delete only what regenerates. |
+| [`production-readiness-audit`](skills/production-readiness-audit) | Is a live app ready? Secrets listed by name only, old preview revisions that still hold production keys, a backup that counts only after a restore drill, and the test gate inside the build every deployer uses. Includes the blocker list for opening a single-user app to strangers. |
+| [`disk-space-reclaim`](skills/disk-space-reclaim) | A disk filling up: map what must not break first (running processes, services, paths scheduled jobs use), then delete only what regenerates. Linux and Windows. |
 
 ### Running Hermes
 
 Operating notes for [Hermes Agent](https://github.com/NousResearch/hermes-agent),
-checked against v0.21 (later additions against the main branch of December
-2026). Behaviour that changes between releases says so and points
+checked against v0.21 (later additions against the main branch, last on
+22 December 2026). Behaviour that changes between releases says so and points
 at the source file to re-read.
 
 | Skill | What it is for |
 |---|---|
-| [`hermes-cron-jobs`](skills/hermes-cron-jobs) | "Job created" is not "job runs". Prove a scheduled job fires on its own and has the intended effect, including the monitor-mode trap where one failed agent run silences a watcher for hours. |
-| [`hermes-provider-credentials`](skills/hermes-provider-credentials) | Several accounts per provider: pool vs fallback chain, why the pool is always tried before the chain, why per-request rotation destroys the prompt cache, and backup accounts that die while idle. |
+| [`hermes-cron-jobs`](skills/hermes-cron-jobs) | "Job created" is not "job runs". Prove a scheduled job fires on its own and has the intended effect, including the monitor-mode trap where one failed agent run silences a watcher for hours, and gates that stop a watcher from waking a model for nothing. |
+| [`hermes-provider-credentials`](skills/hermes-provider-credentials) | Several accounts per provider: pool vs fallback chain, why the pool is always tried before the chain, why per-request rotation destroys the prompt cache, backup accounts that die while idle, and why a named profile is not an isolated account. |
 | [`hermes-messaging-channels`](skills/hermes-messaging-channels) | Connect Telegram or another chat app: allowlist before token, one token per poller, and proving the gateway really starts at boot (a measured five-day silent death, plus a Windows watchdog task). |
 | [`hermes-on-oracle-free-tier`](skills/hermes-on-oracle-free-tier) | An always-on Hermes on Oracle's Always Free Arm VM: the current limits, "out of host capacity", idle reclamation, hardening and the reboot test. |
 | [`agent-tool-hooks`](skills/agent-tool-hooks) | A rule in a prompt is a request; a pre-call hook is enforced. Two working hooks (rewrite every terminal call to background, refuse force-pushes to shared branches), the wire format checked against source, and the read-the-wrong-key bug that looked healthy for weeks. Seven tests. |
 | [`hermes-session-forensics`](skills/hermes-session-forensics) | "My messages disappeared": prove from the session store whether anything was deleted or only rewound out of view, name the trigger from the logs, and recover by export. Ships a session-harvest script with a self-test. |
-| [`hermes-core-patching`](skills/hermes-core-patching) | Fix Hermes' own source while running from it: reproduce outside first, re-read before every edit, baseline in a shared clone, test with the project runner, and report the change as a carried patch. |
+| [`hermes-core-patching`](skills/hermes-core-patching) | Fix Hermes' own source while running from it: reproduce outside first, re-read before every edit, baseline in a shared clone, test with the project runner, report the change as a carried patch, and update an install that carries some. |
 | [`hermes-dashboard-plugins`](skills/hermes-dashboard-plugins) | Build a dashboard tab with zero core patches: folder layout, the opt-in enable, when the API mounts without a restart and when it needs one, and review lessons for plugins that touch credentials. |
 | [`hermes-profile-fleet`](skills/hermes-profile-fleet) | A small team of specialist profiles on one Kanban board: non-overlapping roles, the minimum toolsets each needs, one dispatcher. Model choice is the assignee, because upstream declined automatic difficulty routing. |
 | [`session-review-loop`](skills/session-review-loop) | Read many past sessions out of band, find what keeps going wrong, and propose memory or skill fixes with the evidence attached. Nothing is applied until a human says yes. Ships a read-only digest script with a self-test. |
@@ -208,7 +222,7 @@ All 29 tests pass, including CLI lifecycles and disposable local Git remotes.
 State assumes one writer. Output on stdout is not a delivered notification;
 connecting a real scheduler or destination is a separate, explicit operation.
 
-## `setups/` — daily terminal configuration
+## `setups/` — daily Hermes configuration
 
 [`wezterm-hermes`](setups/wezterm-hermes) starts Hermes when WezTerm opens or a
 new tab is created, then restores each tab's own conversation on normal restart.
@@ -225,6 +239,14 @@ account and alerts only when one needs a new login. One command installs it:
 `python oauth_keepalive.py --install --deliver telegram`. Five tests run the real
 CLI against a fake pool; it also ran against live accounts on Windows and Ubuntu.
 The guide is in Portuguese.
+
+[`hermes-link`](setups/hermes-link) keeps two Hermes machines on the same OAuth logins,
+sessions and one shared folder. Only one side refreshes tokens, because the refresh
+tokens are single-use.
+
+[`hermes-pool-balance`](setups/hermes-pool-balance) moves the account whose weekly quota
+expires first to the front of the pool, so quota is used instead of lost at the reset.
+Open chats keep their account and their prompt cache.
 
 ## `plugins/` — Hermes dashboard panel
 
