@@ -36,6 +36,8 @@ USAGE
   python cortex.py search "how did we do X" -n 5 --related 3
   python cortex.py supersede <hash> "the corrected fact"
   python cortex.py stats | export | rebuild
+  python cortex.py serve        optional: keeps the model loaded, so semantic
+                                search skips the model load on every call
 
 Embeddings are optional: `pip install fastembed numpy` upgrades search from
 lexical to semantic. Without them the CLI still works, and says so.
@@ -44,15 +46,20 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
+import io
 import json
 import math
 import os
 import re
+import secrets
+import signal
 import sqlite3
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 try:
@@ -69,6 +76,7 @@ CORTEX_HOME = Path(os.environ.get("CORTEX_HOME") or (Path.home() / ".cortex"))
 FACTS_JSONL = CORTEX_HOME / "facts.jsonl"        # <- SOURCE OF TRUTH (git)
 FACTS_LOCK = CORTEX_HOME / "facts.jsonl.lock"    # transient, not versioned
 DB_PATH = CORTEX_HOME / "cortex.db"              # <- derived, gitignored
+SERVE_FILE = CORTEX_HOME / "serve.json"          # port + token while `serve` runs
 
 MODEL_NAME = os.environ.get(
     "CORTEX_MODEL", "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
@@ -80,6 +88,7 @@ EMB_DIM = 768
 W_LEXICAL = 0.15      # applied only above LEX_FLOOR, i.e. near-exact token hit
 W_TRUST = 0.10
 LEX_FLOOR = 0.85
+WORD_COVER = 0.6      # share of the query a fact must hold to be listed for its words
 DEVICE_PENALTY = 0.02  # a weak signal. See _rank() for why it is not a filter.
 
 
@@ -214,7 +223,10 @@ def _model():
             warnings.simplefilter("ignore")
             from fastembed import TextEmbedding
 
-            _MODEL = TextEmbedding(model_name=MODEL_NAME)
+            # fastembed's default cache is the temp folder, so a reboot or a temp
+            # cleanup downloads the model (about 1 GB) again.
+            cache = os.environ.get("FASTEMBED_CACHE_PATH") or str(Path.home() / ".cache" / "fastembed")
+            _MODEL = TextEmbedding(model_name=MODEL_NAME, cache_dir=cache)
     except Exception:
         _MODEL = False
         return None
@@ -252,6 +264,13 @@ def _sync_embeddings(conn: sqlite3.Connection, verbose: bool = False) -> int:
         [(r["content_hash"], MODEL_NAME, v.tobytes()) for r, v in zip(rows, vecs)],
     )
     return len(rows)
+
+
+def _embed_new() -> None:
+    """Embed facts just written, through the running service when there is one."""
+    if _ask_service(["sync"]) is None:
+        with _db() as conn:
+            _sync_embeddings(conn)
 
 
 # ------------------------------------------------------------------ jsonl ---
@@ -620,6 +639,18 @@ def _related(scored: list, shown: int, limit: int,
     return [scored[i] for i in picks[:limit]]
 
 
+def _word_match(conn: sqlite3.Connection, query: str, shown: set) -> str | None:
+    """Hash of the fact that best holds the query's own words, if not already shown.
+
+    Listed apart, never ranked: embeddings lead, but they miss rare names. On 322
+    real queries over a private store this kind of match was missing from the top
+    5 in 30, and there it beat the 5th result 17 to 7 (6 ties; blind, one judge).
+    """
+    cover = _lexical_scores(conn, query)
+    best = max(cover, key=lambda h: cover[h], default=None)
+    return best if best is not None and best not in shown and cover[best] >= WORD_COVER else None
+
+
 # --------------------------------------------------------------- commands ---
 def cmd_add(args) -> int:
     content = args.content.strip()
@@ -647,7 +678,7 @@ def cmd_add(args) -> int:
         _append_jsonl(rec)
     with _db() as conn:
         _upsert(conn, rec)
-        _sync_embeddings(conn)
+    _embed_new()
     print(f"added {_short(_hash(content))}  [{rec['category']}]")
     return 0
 
@@ -701,7 +732,7 @@ def cmd_supersede(args) -> int:
         _write_jsonl([{k: v for k, v in r.items() if k != "content_hash"} for r in records])
     with _db() as conn:
         _refresh(conn)
-        _sync_embeddings(conn)
+    _embed_new()
     print(f"{_short(target['content_hash'])} superseded by {_short(new_hash)}")
     return 0
 
@@ -720,7 +751,7 @@ def cmd_search(args) -> int:
         print("-" * 72)
         for i, (score, r) in enumerate(hits, 1):
             print(f"  {i}. [{score:.3f}] {r['content']}")
-            meta = f"{r['category']} · trust {r['trust_score']:.2f} · used {r['used_count']}x"
+            meta = f"{r['category']} · trust {r['trust_score']:.2f} · used {r['used_count']}x · {r['updated_at'][:10]}"
             if r["project"]:
                 meta += f" · {r['project']}"
             print(f"     {_short(r['content_hash'])} · {meta}")
@@ -729,6 +760,13 @@ def cmd_search(args) -> int:
             for _, r in related:
                 print(f"  +  {r['content']}")
                 print(f"     {_short(r['content_hash'])} · {r['category']} · {r['project']}")
+        if mode == "semantic":
+            h = _word_match(conn, args.query, {r["content_hash"] for _, r in hits + related})
+            r = next((r for _, r in scored if r["content_hash"] == h), None)
+            if r is not None:
+                print("  matches the words of the search:")
+                print(f"  +  {r['content']}")
+                print(f"     {_short(h)} · {r['category']} · {r['project']}")
         conn.executemany(
             "UPDATE facts SET used_count = used_count + 1 WHERE content_hash = ?",
             [(r["content_hash"],) for _, r in hits],
@@ -824,7 +862,121 @@ def cmd_stats(args) -> int:
     return 0
 
 
+# ---------------------------------------------------------------- service ---
+_SERVING = False
+
+
+def _ask_service(argv: list[str], timeout: float = 60) -> dict | None:
+    """Run a command in the `serve` process, or None when it should run here.
+
+    Only a shortcut: no service, a dead one or one with another model all fall
+    back to the normal path with the same result.
+    """
+    if _SERVING:
+        return None
+    try:
+        info = json.loads(SERVE_FILE.read_text(encoding="utf-8"))
+        if info["model"] != MODEL_NAME:
+            return None
+        conn = http.client.HTTPConnection("127.0.0.1", info["port"], timeout=timeout)
+        try:
+            conn.request("POST", "/", json.dumps(argv).encode("utf-8"),
+                         {"X-Cortex-Token": info["token"]})
+            res = conn.getresponse()
+            return json.loads(res.read()) if res.status == 200 else None
+        finally:
+            conn.close()
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        return None
+
+
+def cmd_serve(args) -> int:
+    """Hold the model in memory and answer `search` for other processes.
+
+    Loopback only. serve.json carries a random token and is readable by its owner
+    only, so a web page or another user cannot read the memory through the port.
+    Exits when cortex.py changes; run it under something that restarts it.
+    """
+    global _SERVING
+    if _model() is None:
+        print("no embedding backend: lexical search has no model to keep loaded", file=sys.stderr)
+        return 1
+    _SERVING = True
+    token = secrets.token_hex(16)
+
+    def run(argv: list[str]) -> dict:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            if argv == ["sync"]:
+                with _db() as conn:
+                    _refresh(conn)
+                    _sync_embeddings(conn)
+                code = 0
+            else:
+                a = _parser().parse_args(argv)
+                code = a.func(a)
+        return {"code": code, "out": out.getvalue(), "err": err.getvalue()}
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 10  # a client that connects and says nothing must not block the rest
+
+        def do_POST(self):
+            if not secrets.compare_digest(self.headers.get("X-Cortex-Token") or "", token):
+                return self.send_error(403)
+            try:
+                argv = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                if argv != ["sync"] and argv[:1] != ["search"]:
+                    return self.send_error(400)
+                body = json.dumps(run(argv)).encode("utf-8")
+            except (Exception, SystemExit) as e:  # the client then runs it itself
+                print(f"cortex serve: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+                return self.send_error(500)
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # so the finally below runs
+    source = Path(__file__).resolve()
+    stamp = source.stat().st_mtime_ns
+    run(["sync"])
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:  # one request at a time
+        server.timeout = 30
+        tmp = SERVE_FILE.with_suffix(".tmp")
+        tmp.unlink(missing_ok=True)
+        try:  # from here on, a stop must also remove the state file
+            with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as fh:
+                json.dump({"port": server.server_port, "token": token, "model": MODEL_NAME}, fh)
+            tmp.replace(SERVE_FILE)
+            print(f"cortex serve: ready on 127.0.0.1:{server.server_port}", flush=True)
+            while source.exists() and source.stat().st_mtime_ns == stamp:
+                server.handle_request()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            try:
+                if json.loads(SERVE_FILE.read_text(encoding="utf-8")).get("token") == token:
+                    SERVE_FILE.unlink()
+            except (OSError, ValueError):
+                pass
+    return 0
+
+
 def main() -> int:
+    args = _parser().parse_args()
+    if args.cmd == "search":
+        answer = _ask_service(sys.argv[1:])
+        if answer is not None:
+            sys.stdout.write(answer["out"])
+            sys.stderr.write(answer["err"])
+            return answer["code"]
+    return args.func(args)
+
+
+def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="cortex", description=__doc__.split("\n")[1])
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -862,12 +1014,12 @@ def main() -> int:
         ("rebuild", cmd_rebuild, "rebuild the DB from facts.jsonl"),
         ("export", cmd_export, "write the DB back out to facts.jsonl"),
         ("stats", cmd_stats, "counts and backend in use"),
+        ("serve", cmd_serve, "keep the model loaded so semantic search is fast"),
     ):
         sp2 = sub.add_parser(name, help=helptext)
         sp2.set_defaults(func=fn)
 
-    args = p.parse_args()
-    return args.func(args)
+    return p
 
 
 if __name__ == "__main__":

@@ -40,7 +40,10 @@ class CortexCase(unittest.TestCase):
 
     def env(self):
         return dict(os.environ, HOME=str(self.home), CORTEX_HOME=str(self.home / ".cortex"),
-                    CORTEX_DEVICE="test", CORTEX_MODEL=self.model)
+                    CORTEX_DEVICE="test", CORTEX_MODEL=self.model,
+                    # HOME is fake here; keep one model cache for all tests.
+                    FASTEMBED_CACHE_PATH=os.environ.get("FASTEMBED_CACHE_PATH")
+                    or str(Path.home() / ".cache" / "fastembed"))
 
     def run_cli(self, *args, code=0):
         out = subprocess.run([sys.executable, str(CORTEX), *args], env=self.env(),
@@ -241,6 +244,130 @@ class CortexCase(unittest.TestCase):
         self.assertEqual(s["all/exact"]["hit@1"], 1.0)
         floor = 0.80 if self.model.startswith("none/") else 0.95
         self.assertGreaterEqual(s["all/single"]["hit@5"], floor)
+
+
+FAKE_FASTEMBED = '''
+import hashlib, os
+import numpy as np
+
+class TextEmbedding:
+    """Bag of words into 768 buckets. Logs every load, so a test can count them."""
+    def __init__(self, model_name, cache_dir=None):
+        with open(os.environ["FAKE_LOADS"], "a") as fh:
+            fh.write(f"{os.getpid()} {cache_dir}\\n")
+    def embed(self, texts):
+        for t in texts:
+            v = np.zeros(768, dtype=np.float32)
+            for w in t.lower().split():
+                v[int(hashlib.md5(w.encode()).hexdigest(), 16) % 768] += 1
+            yield v
+'''
+
+try:
+    import numpy  # noqa: F401
+    HAS_NUMPY = True
+except ImportError:
+    HAS_NUMPY = False
+
+
+@unittest.skipUnless(HAS_NUMPY, "semantic mode needs numpy")
+class ServeCase(CortexCase):
+    """`serve` with a stand-in for fastembed, so nothing is downloaded."""
+    model = "fake"
+
+    def setUp(self):
+        super().setUp()
+        lib = self.home / "lib"
+        lib.mkdir()
+        (lib / "fastembed.py").write_text(FAKE_FASTEMBED, encoding="utf-8")
+        self.loads = self.home / "loads.txt"
+        self.state = self.home / ".cortex" / "serve.json"
+        self.server = None
+
+    def tearDown(self):
+        if self.server and self.server.poll() is None:
+            self.server.kill()
+        if self.server:
+            self.server.communicate()
+        super().tearDown()
+
+    def env(self):
+        return dict(super().env(), PYTHONPATH=str(self.home / "lib"), FAKE_LOADS=str(self.loads))
+
+    def start(self, script=CORTEX):
+        self.server = subprocess.Popen([sys.executable, str(script), "serve"], env=self.env(),
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertIn("ready on 127.0.0.1", self.server.stdout.readline())
+
+    def load_count(self):
+        return len(self.loads.read_text().splitlines()) if self.loads.exists() else 0
+
+    def post(self, argv, token):
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", json.loads(self.state.read_text())["port"], timeout=10)
+        try:
+            conn.request("POST", "/", json.dumps(argv).encode(), {"X-Cortex-Token": token})
+            return conn.getresponse().status
+        finally:
+            conn.close()
+
+    @unittest.skip("the stand-in is not a real embedder; run with CORTEX_TEST_MODEL instead")
+    def test_search_quality_floor(self):
+        pass
+
+    def test_same_answer_without_loading_the_model(self):
+        self.add_all()
+        local = self.run_cli("search", "shared theme", "-n", "2")
+        self.start()
+        loads = self.load_count()
+        served = self.run_cli("search", "shared theme", "-n", "2")
+        self.assertEqual(served.replace("used 1x", "used 0x"), local)
+        self.run_cli("add", "Tokens rotate every ninety days")
+        self.assertIn("ninety days", self.run_cli("search", "tokens rotate", "-n", "1"))
+        self.assertEqual(self.load_count(), loads)  # none of the clients loaded it
+        with sqlite3.connect(self.db) as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0], len(DEPLOY) + 1)
+
+    def test_token_and_commands_are_checked(self):
+        self.add_all()
+        self.start()
+        token = json.loads(self.state.read_text())["token"]
+        self.assertEqual(self.post(["search", "theme"], "wrong"), 403)
+        self.assertEqual(self.post(["add", "planted"], token), 400)
+        self.assertEqual(self.post(["search", "theme"], token), 200)
+        if os.name == "posix":
+            self.assertEqual(self.state.stat().st_mode & 0o777, 0o600)
+
+    def test_killed_service_falls_back(self):
+        self.add_all()
+        self.start()
+        self.server.kill()
+        self.server.wait()
+        self.assertTrue(self.state.exists())  # stale file left behind on purpose
+        self.assertIn("shared theme", self.run_cli("search", "shared theme", "-n", "1"))
+
+    @unittest.skipUnless(os.name == "posix", "terminate() is a hard kill on Windows")
+    def test_clean_stop_removes_the_state_file(self):
+        self.start()
+        self.server.terminate()
+        self.assertEqual(self.server.wait(timeout=10), 0)
+        self.assertFalse(self.state.exists())
+
+    def test_rare_word_is_listed_when_the_ranking_misses_it(self):
+        # The stand-in embeds whole words, so a plural hides the fact from it.
+        for i in range(6):
+            self.run_cli("add", f"backups note number {i}")
+        self.run_cli("add", "The zorbax backup lives on the second disk and is checked weekly by a job")
+        out = self.run_cli("search", "backups zorbaxes", "-n", "5", "--related", "0")
+        self.assertIn("zorbax", out.split("matches the words of the search:")[1])
+
+    def test_model_cache_is_not_the_temp_folder(self):
+        env = self.env()
+        env.pop("FASTEMBED_CACHE_PATH")
+        subprocess.run([sys.executable, str(CORTEX), "search", "x"], env=env, check=True,
+                       capture_output=True)
+        subprocess.run([sys.executable, str(CORTEX), "add", "y"], env=env, check=True, capture_output=True)
+        self.assertIn(os.path.join(".cache", "fastembed"), self.loads.read_text())
 
 
 @unittest.skipUnless(os.environ.get("CORTEX_TEST_MODEL"), "set CORTEX_TEST_MODEL for semantic mode")

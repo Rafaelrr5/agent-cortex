@@ -3,6 +3,8 @@
 *.db-wal
 *.db-shm
 facts.jsonl.lock
+serve.json
+serve.tmp
 
 # never
 .env
