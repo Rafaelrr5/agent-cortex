@@ -190,6 +190,28 @@ Name the maintenance cost: an uncommitted core patch is a **carried patch**.
 `hermes update` autostashes local changes and may leave them parked in `git stash`
 instead of re-applied. Check upstream before re-applying after an update.
 
+## Updating an install that carries patches
+
+`hermes update` stashes local edits and reapplies them on the new commit. An upstream
+refactor turns that into conflicts or a parked stash. Before updating:
+
+1. **Look first.** `hermes update --check` and `hermes update --plan` change nothing.
+2. **Park a copy you control** in a durable folder: `git diff HEAD > carried.patch`, a tar
+   of `git ls-files --others --exclude-standard`, and the base commit. Later updates can
+   prune the autostash, so it is not a safe only copy.
+3. **Preflight outside the live tree.** Export the target version of each patched file
+   into a plain folder and run `git apply --check -v carried.patch` there. A file missing
+   from the target moved or was deleted: port the intent, not the hunk. Check whether
+   upstream already fixed it, possibly under another name, and drop what it did.
+   If the install is a partial clone (`blob:none`), a `git clone --shared` of it cannot
+   read missing blobs until its `origin` is the real remote URL with
+   `remote.origin.promisor=true`.
+4. **Update from a process outside the gateway**, because the update restarts the gateway
+   that hosts your session. Write the result to a file the next session reads.
+5. **Port in a clone, then compare failures** with and without the patch. `git apply
+   --3way` is atomic: one missing file aborts everything, so `--exclude` it and retry. It
+   also stages what it applies.
+
 ## Example: subprocess protocol bridges
 
 For a bridge that drives an external agent CLI over a JSON-RPC-style protocol, test the
@@ -214,6 +236,13 @@ protocol seams, not only completion text:
   there. Do the end-to-end proof only after the gateway reload, from a helper started
   outside the gateway's process tree (on Windows, for example, via WMI), since the session
   doing the work usually dies with the gateway.
+- **"The bug is back" on a path you already patched: prove a stale process before editing.**
+  Put the failures from `state.db` on one timeline with the file's mtime and the
+  gateway's start time. Failures only between the edit and the next start mean the old
+  process still held the old module.
+- **`gateway restart` refuses while live sessions exist, and yours counts.** Do not add
+  `--yes` from a helper: the sessions it names may be the user's own. Retry until idle and
+  report if it never is.
 - **Compare the gateway's start time with the patched files' mtime before restarting.**
   If the gateway started after the edit, it already runs the fix. A restart would drop
   in-flight sessions, including the one doing the work, for no gain.
@@ -252,3 +281,11 @@ protocol seams, not only completion text:
   Decide the concurrency rule too, and write it in the docstring.
 - **Tests never write to the real `$HERMES_HOME`.** The project rules forbid it; use
   `tmp_path` and `monkeypatch`.
+- **Never `export HERMES_HOME=<tmp>` in a shell that persists between calls.** The next
+  `hermes` command runs against the empty home. Set it per command.
+- **Under `re.IGNORECASE`, a case-sensitive flag in an alternation is not one.** `-C` also
+  matched `-c` and opened a hole in a command guard. Scope it with `(?-i:-C)` and test the
+  bypass string.
+- **Windows cannot delete a live process's working directory.** A test that starts a
+  process inside a `TemporaryDirectory` passes on Linux and fails at teardown there. Stop
+  the process first.

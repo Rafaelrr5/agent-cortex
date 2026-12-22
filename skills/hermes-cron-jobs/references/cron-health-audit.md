@@ -21,3 +21,23 @@ Use when asked "which crons are failing or overdue". Nothing here writes: no
    environment from `installs/<id>/facts.json` instead: picking the newest venv by
    modification time can tie and choose the stale one.
 6. Write the findings to a file in a durable working directory, not only to chat.
+
+## When a heavy process starves the gateway (Linux)
+
+Several jobs time out in the same minute while the provider is fine. Run the heavy
+workload so that the kernel sacrifices it first:
+
+```bash
+systemctl --user set-property --runtime work.slice MemoryHigh=6G MemoryMax=8G
+systemd-run --user --scope --quiet --slice=work.slice \
+  choom -n 800 -- nice -n 19 ionice -c3 <command>
+```
+
+- `nice` and `ionice` cover CPU and disk only. Memory is the usual cause: `MemoryHigh`
+  throttles the whole slice, `MemoryMax` is the hard stop. Size both to your machine.
+- `choom -n 800` makes the OOM killer pick the build before the gateway. An unprivileged
+  user can raise the score, not lower it.
+- For a process already running: `renice -n 19 -p`, `ionice -c3 -p`, `choom -p <pid> -n 800`.
+  The memory cap applies only to processes started inside the slice.
+- Prove it from inside: `nice` prints 19, `/proc/self/oom_score_adj` 800,
+  `/proc/self/cgroup` names the slice, and the exit code still reaches the caller.

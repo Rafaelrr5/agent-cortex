@@ -143,6 +143,11 @@ was stubbed in this probe too; no GUI, model request or agent conversation ran.
   `wezterm.gui.enumerate_gpus()`. Guard that call with `if wezterm.gui then`,
   because the module is absent outside the GUI. `front_end` applies only to new
   windows, so open a new window before closing the old one.
+- **A restored tab vanishes and you never see why.** Add `config.exit_behavior =
+  'CloseOnCleanExit'`: a Hermes that exits with an error then keeps its pane open with the
+  message on screen.
+- **"Gateway connection timed out" in tabs restored right after login.** The gateway was
+  still starting. Send any message in that tab; the next call dials again.
 - **The GUI freezes when several windows close.** The stable 20240203 release
   bundles a ConPTY that can hang inside `ClosePseudoConsole`; in one setup that
   was 3 freezes in 26 runs, against 0 in 31 on a 2026 nightly with the same

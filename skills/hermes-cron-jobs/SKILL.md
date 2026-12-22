@@ -144,6 +144,44 @@ or reason for skipping) before answering `[SILENT]`. Then measure the external
 effect yourself after the first two scheduled runs. If it is missing, pause the
 job until you find the cause, so a capped action is not duplicated.
 
+## Jobs that wait for one event
+
+A watcher for a single event (a deploy, a machine coming back, a result file) needs a
+finite `repeat`, about two or three days of ticks. A script cannot remove its own job:
+marking the state `done` only silences it, and with no limit it keeps firing.
+
+When an agent has to react to a state file, do not wake it on every tick to read that
+file. Put a gate script in front that prints `{"wakeAgent": false}` while the state is a
+quiet one, plus a heartbeat wake every few hours. In one measured week, four ungated
+watchers woke a large model 207 times and only 7 of those had anything to do.
+
+## Waiting for a deadline on a public site
+
+For enrolments, calls for papers and other short windows:
+
+1. **Read the publishing history before choosing the frequency.** The dates of past
+   years' notices tell you when to look and how long the window stays open. On a
+   WordPress site the REST API answers this without a browser:
+   `/wp-json/wp/v2/posts?search=<term>&_fields=id,date,link,title` and
+   `/wp-json/wp/v2/media?search=<term>&_fields=date,source_url` for uploaded PDFs.
+2. **One script, three outputs:** a new matching post, a reminder about two days before
+   it closes, and an error only after two failed fetches in a row.
+3. **Add fixed reminders on the typical dates**, computed before the fetch, so they go
+   out even when the site is down. Several overdue reminders become one message.
+4. **First run is a silent baseline.** Mark existing posts as seen and clear any deadline
+   parsed from an old one.
+5. **Make the date a parameter** (`main(today=None)`) and prove each reminder fires once.
+
+## Long work with a daily quota
+
+A batch capped per day (free API calls, renders) does not fit in one agent run. Write an
+idempotent worker that skips finished items and records spent quotas. The cron agent
+runs shortly after the quota resets, fixes failures from the log, relaunches the worker
+detached under a lock (`nohup setsid flock -n <lock> python3 worker.py &` on Linux) and
+does not wait for it. It speaks only when something new was delivered and removes the
+job after the last item. Run the worker once when you create the job, or the first day's
+quota is lost.
+
 ## Script language: prefer Python, especially on Windows
 
 The scheduler runs `.sh`/`.bash` through **bash** and every other extension through
@@ -253,6 +291,22 @@ turn, not a promise to remember. A template is in
   then resume. An ack chained with `&&` after a step that can fail never runs, and
   the resumed job wakes the agent to redo everything.
 
+### A doctor for every job
+
+The same gate can watch all jobs and wake an agent that repairs them instead of only
+reporting. It worked with these rules:
+
+- Flag enabled jobs whose `last_status` is `error`, and script-mode jobs whose newest
+  output looks like an error (`Traceback`, `HTTP Error`). A script that catches its own
+  exception and prints it still ends as `ok`, so its messages need one of those markers.
+- A gate that prints `{"wakeAgent": false}` also hides a broken collector inside it: the
+  job reads `ok` for days. Have the gate write a small health file when a problem
+  persists, and let the doctor read it.
+- A source that blocks now and then (403, 429) gets a retry with backoff and alerts on
+  the second failed run, not the first.
+- When a collector reads several sources, catch errors per source. One failing must not
+  stop the others.
+
 ## Monitor mode: a failed agent run consumes the change
 
 In monitor mode (`monitor_script` / `monitor_url`) Hermes hashes the source output
@@ -303,6 +357,13 @@ prompt and take the longest match, then restore it with `update`.
   terminal call, a long agent job is killed by the terminal timeout after its
   external effect started but before it verifies and reports. Use
   `cronjob(action='run')` or a background terminal.
+- "The model did not respond" across several jobs in the same minute is often the host,
+  not the provider: a build or render eating memory. Check `errors.log`, `uptime` and
+  `free -m` for that window first. Demoting the heavy process is the fix; see
+  [`references/cron-health-audit.md`](references/cron-health-audit.md).
+- Reading a price or status from a product page: use the page's JSON-LD block
+  (`application/ld+json`) before a regex over the visible sentence. The wording changes
+  with stock and store; the block is meant for machines.
 - `memory_char_limit` and similar settings are read at session start; a change via
   `hermes config set` does not apply to the session already running.
 - A one-word reply in a new chat ("b", "yes") is often an answer to a question a

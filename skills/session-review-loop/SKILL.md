@@ -94,12 +94,12 @@ What it is not:
    say what was removed.
 6. Log each proposal and one run line. Proposals left unanswered for a week become
    `expired`; their folders stay.
-7. Reply in plain words, no file names or config keys. One numbered block per
-   proposal, strongest first, three lines each:
-   **Problem:** one sentence with a count or a quote from the history.
-   **Cause:** the root cause you found, and what proved it.
-   **Fix:** the one path you staged, what changes after it, and the proof it works.
-   Merge small edits to the same skill into one item. End with
+7. Reply in plain words, no file names or config keys. One line per proposal, strongest
+   first, about 25 words: `N. <problem, with a count> → <fix staged> (<proof>)`. Add the
+   cause only when the problem does not make it obvious. A three-part block per item
+   (problem, cause, fix) was tried first and rejected as too long to answer from a phone.
+   List every finding that clears the guardrails; without that rule, runs drifted to
+   exactly three. Merge edits to the same skill into one item. End with
    `Reply: go 1,3 · skip 2 · all · none`. Nothing worth proposing means a silent run.
 
 ## Applying
@@ -116,7 +116,24 @@ What it is not:
 - A fix to code the running agent has already loaded is not live until the process
   restarts. Keep it `approved` until a real call proves the new behaviour, then mark
   it `applied`.
+- **Never leave that waiting on memory.** Schedule a check that compares the process start
+  time with your edit, and have it print the start time, not just `restarted=yes`: a
+  monitor job wakes its agent only when the output changes, so a bare `yes` whose check
+  failed once never fires again. While the restart is pending, one line per day says which
+  fixes are waiting.
+- Apply many memory edits as one batch, tested on a copy in the final order. Edits drafted
+  separately often target the same entry and collide.
+- Replace a script that a job may be running by writing a new file and renaming it over the
+  old one. Bash reads scripts while it runs them, so an in-place overwrite corrupts the
+  running copy.
 - Report one line per item.
+
+## A wide review
+
+For "review the whole month", split the reading across parallel subagents, one lens each:
+corrections and redos, tool friction, skills and gaps, memory. Each stages its drafts and
+applies nothing. Then re-run their proofs yourself, dry-run every diff and merge the
+drafts that touch the same entry before you report.
 
 ## Guardrails
 

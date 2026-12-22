@@ -178,9 +178,13 @@ are dead or cooling down can sit on that wait, and the turn may die first.
   as that program, so whichever refreshes first logs the other out.
   `auth.adopt_external_logins: false` in `config.yaml` stops Hermes from reading or
   refreshing those logins at all.
-- **Named profiles have their own pool.** They do not inherit the default
-  profile's logins. A second OAuth login per profile is interactive. Say so
-  instead of reporting full failover on that profile.
+- **A named profile is not an isolated account.** (An earlier version of this page said
+  profiles inherit nothing; that was wrong.) When a profile has no rows of its own for a
+  provider, `read_credential_pool` in `hermes_cli/auth.py` falls back to the default
+  profile's pool, and refreshed single-use grants are written back there
+  (`borrowed_pool_root` in `agent/credential_pool_selection.py`). To keep an account
+  apart, log it in inside that profile, then check `hermes -p <name> auth list` and that
+  profile's fallback chain.
 
 ## "How much quota is left?"
 
@@ -219,6 +223,15 @@ assuming which binary is in play. Two things to know:
   profile, so Hermes is the only executor.
 - These providers get **no prompt caching**: the whole transcript is re-sent each
   turn. Fine as a fallback, poor as the primary for long conversations.
+
+## Pinned models do not inherit the fallback chain
+
+A subagent route pinned with `delegation.provider`/`delegation.model` ignores the
+parent's chain, and so does a pinned cron job. Set `delegation.fallback_providers`
+explicitly, or a provider outage kills every child while the main chat fails over
+normally (`_resolve_child_fallback_chain` in `agent/subagents/config.py`). Prove the
+route with a fresh child that makes one harmless tool call, and read the model that
+actually answered in `agent.log`.
 
 ## Calling models from your own scripts
 
@@ -271,6 +284,10 @@ first, or a working fix keeps reporting as broken.
 - **Do not pin cron jobs to a single free endpoint model.** Free models get retired
   and the job fails every tick. Pin to a pooled provider so the pool and chain
   apply.
+- **An API key for an app you are building does not belong in Hermes' `.env`.** Hermes can
+  pick it up and move its own usage onto the app's bill, and a backup of `~/.hermes`
+  carries it along. Keep it in its own file outside that folder, readable only by its
+  owner. Check it with one cheap live call; key prefixes do not prove validity.
 - **Whether a provider's terms allow several subscriptions driven from one
   machine** cannot be answered from the code. Say so explicitly rather than
   implying it is fine.
