@@ -239,10 +239,15 @@ def _embed(texts: list[str]):
         return None
     import numpy as np
 
-    vecs = np.array(list(model.embed(texts)), dtype=np.float32)
+    # Every text in a batch is padded to the longest one. fastembed's default of
+    # 256 at once took over 4 GB on a 1,100-fact rebuild; 4 was also the fastest.
+    vecs = np.array(list(model.embed(texts, batch_size=4)), dtype=np.float32)
     norms = np.linalg.norm(vecs, axis=1, keepdims=True)
     norms[norms == 0] = 1.0
     return vecs / norms
+
+
+EMBED_CHUNK = 32
 
 
 def _sync_embeddings(conn: sqlite3.Connection, verbose: bool = False) -> int:
@@ -254,15 +259,20 @@ def _sync_embeddings(conn: sqlite3.Connection, verbose: bool = False) -> int:
     ).fetchall()
     if not rows:
         return 0
-    vecs = _embed([r["content"] for r in rows])
-    if vecs is None:
-        if verbose:
-            print("  (no embedding backend; lexical search only)", file=sys.stderr)
-        return 0
-    conn.executemany(
-        "INSERT OR REPLACE INTO embeddings(content_hash, model, vec) VALUES (?,?,?)",
-        [(r["content_hash"], MODEL_NAME, v.tobytes()) for r, v in zip(rows, vecs)],
-    )
+    rows.sort(key=lambda r: len(r["content"]))  # similar lengths together: less padding
+    conn.commit()
+    for i in range(0, len(rows), EMBED_CHUNK):
+        chunk = rows[i:i + EMBED_CHUNK]
+        vecs = _embed([r["content"] for r in chunk])
+        if vecs is None:
+            if verbose:
+                print("  (no embedding backend; lexical search only)", file=sys.stderr)
+            return 0
+        conn.executemany(
+            "INSERT OR REPLACE INTO embeddings(content_hash, model, vec) VALUES (?,?,?)",
+            [(r["content_hash"], MODEL_NAME, v.tobytes()) for r, v in zip(chunk, vecs)],
+        )
+        conn.commit()  # an interrupted run keeps this; the next search does the rest
     return len(rows)
 
 

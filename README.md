@@ -73,6 +73,10 @@ took 23 to 46 s without it and ten took 0.9 to 1.7 s with it. The service holds 
 search still works, at the old speed. It exits when `cortex.py` changes, so run it under
 something that restarts it, such as a systemd user unit with `Restart=always`.
 
+The first embedding of a large store is slow: 1,024 facts took 66 minutes on that same
+busy server, at a steady 1.9 GB of memory. It saves as it goes, so if it is interrupted
+the next search continues from there. Running `rebuild` again starts over.
+
 When a fact holds the words you typed but the ranking missed it, search lists it apart,
 under the results. Embeddings miss rare names. In the private version this was ported from,
 that extra line beat the fifth result 17 to 7 in a blind comparison with one judge; this

@@ -255,7 +255,7 @@ class TextEmbedding:
     def __init__(self, model_name, cache_dir=None):
         with open(os.environ["FAKE_LOADS"], "a") as fh:
             fh.write(f"{os.getpid()} {cache_dir}\\n")
-    def embed(self, texts):
+    def embed(self, texts, batch_size=256):
         for t in texts:
             v = np.zeros(768, dtype=np.float32)
             for w in t.lower().split():
@@ -368,6 +368,38 @@ class ServeCase(CortexCase):
                        capture_output=True)
         subprocess.run([sys.executable, str(CORTEX), "add", "y"], env=env, check=True, capture_output=True)
         self.assertIn(os.path.join(".cache", "fastembed"), self.loads.read_text())
+
+
+@unittest.skipUnless(HAS_NUMPY, "semantic mode needs numpy")
+class InterruptedEmbeddingCase(unittest.TestCase):
+    def test_interrupted_run_keeps_finished_chunks(self):
+        import importlib.util
+        import numpy as np
+        from unittest import mock
+        src = Path(__file__).resolve().parent.parent / "cortex.py"
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch.dict(os.environ, {"CORTEX_HOME": home}):
+            spec = importlib.util.spec_from_file_location("cortex_interrupted", src)
+            cx = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(cx)
+            cx.FACTS_JSONL.write_text("".join(
+                json.dumps({"content": f"fact number {i}"}) + "\n" for i in range(80)), encoding="utf-8")
+            calls = []
+
+            def embed(texts):
+                calls.append(len(texts))
+                if len(calls) == 3:
+                    raise KeyboardInterrupt
+                return np.ones((len(texts), 768), dtype=np.float32)
+
+            with mock.patch.object(cx, "_embed", embed):
+                with self.assertRaises(KeyboardInterrupt):
+                    with cx._db() as conn:
+                        cx._reload(conn)
+                        cx._sync_embeddings(conn)
+                with cx._db() as conn:
+                    self.assertEqual(conn.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0], 64)
+                    self.assertEqual(cx._sync_embeddings(conn), 16)
 
 
 @unittest.skipUnless(os.environ.get("CORTEX_TEST_MODEL"), "set CORTEX_TEST_MODEL for semantic mode")
